@@ -1,0 +1,86 @@
+import { Brain, Moon, Sun, History as HistoryIcon } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { useTheme } from "@/hooks/use-theme";
+
+type Props = {
+  model: string;
+  onModelChange: (m: string) => void;
+  onOpenHistory: () => void;
+  onHome: () => void;
+};
+
+export const MODELS = ["Neuron-v4", "Neuron-v3", "Neuron-Lite"];
+
+export function Header({ model, onModelChange, onOpenHistory, onHome }: Props) {
+  const { theme, toggle } = useTheme();
+
+  return (
+    <header className="sticky top-0 z-30 backdrop-blur-xl bg-background/70 border-b border-border">
+      <div className="container flex items-center justify-between py-3.5 gap-4">
+        <button
+          onClick={onHome}
+          className="flex items-center gap-2.5 group focus:outline-none"
+          aria-label="NeuronAI home"
+        >
+          <span className="grid place-items-center w-9 h-9 rounded-xl bg-gradient-to-br from-primary to-primary/60 text-primary-foreground shadow-md group-hover:shadow-glow smooth">
+            <Brain className="w-5 h-5" />
+          </span>
+          <span className="font-semibold text-lg tracking-tight">NeuronAI</span>
+        </button>
+
+        <div className="flex items-center gap-2 sm:gap-3">
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={onOpenHistory}
+            className="hidden sm:inline-flex"
+          >
+            <HistoryIcon className="w-4 h-4 mr-1.5" />
+            History
+          </Button>
+          <Button variant="ghost" size="icon" onClick={onOpenHistory} className="sm:hidden" aria-label="History">
+            <HistoryIcon className="w-4 h-4" />
+          </Button>
+
+          <Button
+            variant="ghost"
+            size="icon"
+            onClick={toggle}
+            aria-label="Toggle theme"
+          >
+            {theme === "dark" ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+          </Button>
+
+          <Select value={model} onValueChange={onModelChange}>
+            <SelectTrigger className="w-[160px] h-9 rounded-full border-border bg-card/60">
+              <span className="text-xs text-muted-foreground mr-1">Model:</span>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {MODELS.map((m) => (
+                <SelectItem key={m} value={m}>
+                  {m}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+
+          <div className="hidden md:flex items-center gap-2 text-sm text-muted-foreground">
+            <span className="relative flex w-2 h-2">
+              <span className="absolute inline-flex h-full w-full rounded-full bg-[hsl(var(--success))] opacity-75 animate-ping" />
+              <span className="relative inline-flex rounded-full h-2 w-2 bg-[hsl(var(--success))]" />
+            </span>
+            Online
+          </div>
+        </div>
+      </div>
+    </header>
+  );
+}
