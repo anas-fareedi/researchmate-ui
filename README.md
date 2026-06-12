@@ -1,8 +1,8 @@
 # NeuronAI Frontend
 
-AI-powered research UI: search → results with confidence → inline PDF preview + Q&A chat → history.
+AI-powered research UI: sign in → search → results with confidence → inline PDF preview + Q&A chat → per-user history.
 
-Built with Vite + React + TypeScript + Tailwind. Deploy-ready for Vercel.
+Built with Vite + React + TypeScript + Tailwind. Auth + per-user history powered by Lovable Cloud (Supabase Postgres + RLS). Deploy-ready for Vercel.
 
 ## Run locally
 

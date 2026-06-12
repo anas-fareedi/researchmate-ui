@@ -1,4 +1,4 @@
-import { Brain, Moon, Sun, History as HistoryIcon } from "lucide-react";
+import { Brain, Moon, Sun, History as HistoryIcon, LogOut, User as UserIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Select,
@@ -7,7 +7,16 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { useTheme } from "@/hooks/use-theme";
+import { useAuth } from "@/hooks/use-auth";
 
 type Props = {
   model: string;
@@ -20,6 +29,9 @@ export const MODELS = ["Neuron-v4", "Neuron-v3", "Neuron-Lite"];
 
 export function Header({ model, onModelChange, onOpenHistory, onHome }: Props) {
   const { theme, toggle } = useTheme();
+  const { user, signOut } = useAuth();
+  const email = user?.email ?? "";
+  const initial = (email[0] || "?").toUpperCase();
 
   return (
     <header className="sticky top-0 z-30 backdrop-blur-xl bg-background/70 border-b border-border">
@@ -79,6 +91,28 @@ export function Header({ model, onModelChange, onOpenHistory, onHome }: Props) {
             </span>
             Online
           </div>
+
+          {user && (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="ghost" size="icon" className="rounded-full" aria-label="Account">
+                  <span className="grid place-items-center w-8 h-8 rounded-full bg-primary/15 text-primary text-sm font-medium">
+                    {initial}
+                  </span>
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-56">
+                <DropdownMenuLabel className="flex items-center gap-2 font-normal">
+                  <UserIcon className="w-4 h-4 text-muted-foreground" />
+                  <span className="truncate">{email}</span>
+                </DropdownMenuLabel>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem onClick={signOut}>
+                  <LogOut className="w-4 h-4 mr-2" /> Sign out
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
         </div>
       </div>
     </header>

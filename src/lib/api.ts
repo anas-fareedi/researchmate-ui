@@ -1,5 +1,7 @@
-// Single API module. If VITE_API_BASE_URL is set, hits your AWS backend.
-// Otherwise returns mocked data so the UI works out-of-the-box.
+// Frontend API: search/Q&A hit your AWS backend when VITE_API_BASE_URL is set
+// (mocked otherwise). History is always stored in Lovable Cloud (Postgres + RLS).
+
+import { supabase } from "@/integrations/supabase/client";
 
 export type SearchResult = {
   id: string;
@@ -28,7 +30,7 @@ export type HistoryItem = {
 const BASE_URL = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.replace(/\/$/, "");
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-const uid = () => Math.random().toString(36).slice(2, 10);
+const uid = () => crypto.randomUUID();
 
 async function http<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${BASE_URL}${path}`, {
@@ -42,44 +44,44 @@ async function http<T>(path: string, init?: RequestInit): Promise<T> {
 // ---------- MOCK DATA ----------
 const MOCK_PDF = "https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf";
 
-const MOCK_DB: Record<string, SearchResult[]> = {
-  default: [
-    {
-      id: "doc-1",
-      title: "Blockchain & Web3 Architectures",
-      summary:
-        "Web3 technologies fundamentally change application architecture by replacing centralized databases with decentralized ledgers. The integration of DIDs (Decentralized Identifiers) allows for trustless authentication, while smart contracts automate backend logic. Recent research indicates a 40% increase in adoption of Layer 2 scaling solutions.",
-      confidence: 95,
-      tags: ["Blockchain", "Web3", "Architecture"],
-      pdfUrl: MOCK_PDF,
-    },
-    {
-      id: "doc-2",
-      title: "Decentralized Identity Patterns",
-      summary:
-        "A survey of self-sovereign identity frameworks (SSI) and how DIDs interoperate with OAuth-style flows. Includes case studies on production rollouts at three Fortune 500 firms.",
-      confidence: 88,
-      tags: ["Identity", "Auth", "Standards"],
-      pdfUrl: MOCK_PDF,
-    },
-    {
-      id: "doc-3",
-      title: "Smart Contract Security in 2025",
-      summary:
-        "Analysis of the most common vulnerability classes found in audited contracts this year, with mitigation patterns and tooling recommendations.",
-      confidence: 79,
-      tags: ["Security", "Solidity", "Audit"],
-      pdfUrl: MOCK_PDF,
-    },
-  ],
-};
+const MOCK_DOCS: SearchResult[] = [
+  {
+    id: "doc-1",
+    title: "Blockchain & Web3 Architectures",
+    summary:
+      "Web3 technologies fundamentally change application architecture by replacing centralized databases with decentralized ledgers. The integration of DIDs (Decentralized Identifiers) allows for trustless authentication, while smart contracts automate backend logic.",
+    confidence: 95,
+    tags: ["Blockchain", "Web3", "Architecture"],
+    pdfUrl: MOCK_PDF,
+  },
+  {
+    id: "doc-2",
+    title: "Decentralized Identity Patterns",
+    summary:
+      "A survey of self-sovereign identity frameworks (SSI) and how DIDs interoperate with OAuth-style flows. Includes case studies on production rollouts at three Fortune 500 firms.",
+    confidence: 88,
+    tags: ["Identity", "Auth", "Standards"],
+    pdfUrl: MOCK_PDF,
+  },
+  {
+    id: "doc-3",
+    title: "Smart Contract Security in 2025",
+    summary:
+      "Analysis of the most common vulnerability classes found in audited contracts this year, with mitigation patterns and tooling recommendations.",
+    confidence: 79,
+    tags: ["Security", "Solidity", "Audit"],
+    pdfUrl: MOCK_PDF,
+  },
+];
 
 function mockSearch(query: string): SearchResult[] {
   const seed = query.toLowerCase();
-  const base = MOCK_DB.default;
-  return base.map((r) => ({
+  return MOCK_DOCS.map((r) => ({
     ...r,
-    title: seed.includes("crypto") || seed.includes("web3") || seed.includes("block") ? r.title : `${r.title} — ${query}`,
+    title:
+      seed.includes("crypto") || seed.includes("web3") || seed.includes("block")
+        ? r.title
+        : `${r.title} — ${query}`,
   }));
 }
 
@@ -97,17 +99,17 @@ function mockAnswer(question: string, doc: SearchResult): string {
   ].join("\n");
 }
 
-// ---------- API ----------
+// ---------- SEARCH / Q&A ----------
 export async function searchDocuments(query: string): Promise<SearchResult[]> {
   if (BASE_URL) return http(`/search?q=${encodeURIComponent(query)}`);
-  await sleep(600);
+  await sleep(500);
   return mockSearch(query);
 }
 
 export async function getDocument(id: string): Promise<SearchResult> {
   if (BASE_URL) return http(`/documents/${id}`);
-  await sleep(200);
-  const doc = MOCK_DB.default.find((d) => d.id === id);
+  await sleep(150);
+  const doc = MOCK_DOCS.find((d) => d.id === id);
   if (!doc) throw new Error("Not found");
   return doc;
 }
@@ -123,7 +125,7 @@ export async function askQuestion(
       body: JSON.stringify({ docId, question, history }),
     });
   }
-  await sleep(800);
+  await sleep(700);
   const doc = await getDocument(docId);
   return {
     id: uid(),
@@ -133,43 +135,57 @@ export async function askQuestion(
   };
 }
 
-// History
-const LS_KEY = "neuronai_history_mock";
-function readMockHistory(): HistoryItem[] {
-  try {
-    return JSON.parse(localStorage.getItem(LS_KEY) || "[]");
-  } catch {
-    return [];
-  }
-}
-function writeMockHistory(items: HistoryItem[]) {
-  localStorage.setItem(LS_KEY, JSON.stringify(items));
-}
+// ---------- HISTORY (Lovable Cloud, RLS-protected) ----------
+type HistoryRow = {
+  id: string;
+  query: string;
+  result_count: number;
+  threads: Record<string, ChatMessage[]>;
+  created_at: string;
+};
+
+const rowToItem = (r: HistoryRow): HistoryItem => ({
+  id: r.id,
+  query: r.query,
+  createdAt: r.created_at,
+  resultCount: r.result_count,
+  threads: r.threads ?? {},
+});
 
 export async function listHistory(): Promise<HistoryItem[]> {
-  if (BASE_URL) return http(`/history`);
-  await sleep(150);
-  return readMockHistory().sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const { data, error } = await supabase
+    .from("history")
+    .select("id, query, result_count, threads, created_at")
+    .order("created_at", { ascending: false })
+    .limit(100);
+  if (error) throw error;
+  return (data as HistoryRow[]).map(rowToItem);
 }
 
 export async function saveHistoryItem(item: HistoryItem): Promise<HistoryItem> {
-  if (BASE_URL) {
-    return http(`/history`, { method: "POST", body: JSON.stringify(item) });
-  }
-  const all = readMockHistory();
-  const idx = all.findIndex((i) => i.id === item.id);
-  if (idx >= 0) all[idx] = item;
-  else all.push(item);
-  writeMockHistory(all);
-  return item;
+  const { data: userRes } = await supabase.auth.getUser();
+  const userId = userRes.user?.id;
+  if (!userId) throw new Error("Not signed in");
+
+  const payload = {
+    id: item.id,
+    user_id: userId,
+    query: item.query,
+    result_count: item.resultCount,
+    threads: item.threads,
+  };
+  const { data, error } = await supabase
+    .from("history")
+    .upsert(payload, { onConflict: "id" })
+    .select("id, query, result_count, threads, created_at")
+    .single();
+  if (error) throw error;
+  return rowToItem(data as HistoryRow);
 }
 
 export async function deleteHistoryItem(id: string): Promise<void> {
-  if (BASE_URL) {
-    await http(`/history/${id}`, { method: "DELETE" });
-    return;
-  }
-  writeMockHistory(readMockHistory().filter((i) => i.id !== id));
+  const { error } = await supabase.from("history").delete().eq("id", id);
+  if (error) throw error;
 }
 
 export const newId = uid;
