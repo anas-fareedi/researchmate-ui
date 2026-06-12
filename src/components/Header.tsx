@@ -29,6 +29,9 @@ export const MODELS = ["Neuron-v4", "Neuron-v3", "Neuron-Lite"];
 
 export function Header({ model, onModelChange, onOpenHistory, onHome }: Props) {
   const { theme, toggle } = useTheme();
+  const { user, signOut } = useAuth();
+  const email = user?.email ?? "";
+  const initial = (email[0] || "?").toUpperCase();
 
   return (
     <header className="sticky top-0 z-30 backdrop-blur-xl bg-background/70 border-b border-border">
