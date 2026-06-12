@@ -91,6 +91,28 @@ export function Header({ model, onModelChange, onOpenHistory, onHome }: Props) {
             </span>
             Online
           </div>
+
+          {user && (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="ghost" size="icon" className="rounded-full" aria-label="Account">
+                  <span className="grid place-items-center w-8 h-8 rounded-full bg-primary/15 text-primary text-sm font-medium">
+                    {initial}
+                  </span>
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-56">
+                <DropdownMenuLabel className="flex items-center gap-2 font-normal">
+                  <UserIcon className="w-4 h-4 text-muted-foreground" />
+                  <span className="truncate">{email}</span>
+                </DropdownMenuLabel>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem onClick={signOut}>
+                  <LogOut className="w-4 h-4 mr-2" /> Sign out
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
         </div>
       </div>
     </header>
