@@ -100,15 +100,77 @@ function mockAnswer(question: string, doc: SearchResult): string {
 }
 
 // ---------- SEARCH / Q&A ----------
+// Backend (/research) returns a single research object per query:
+// { summary, pdf_path, json_path, local: { supabase_url, document_id, query, summary, ... } }
+type ResearchResponse = {
+  summary?: string;
+  pdf_path?: string;
+  json_path?: string;
+  local?: {
+    filename?: string;
+    supabase_url?: string;
+    document_id?: string;
+    query?: string;
+    summary?: string;
+    created_at?: string;
+  };
+};
+
+// In-memory cache so getDocument / askQuestion can find a previously fetched result.
+const docCache = new Map<string, SearchResult>();
+
+function deriveTags(text: string): string[] {
+  const stop = new Set([
+    "the","and","for","with","that","this","from","into","their","there","which","about",
+    "have","has","are","was","were","but","not","can","will","also","such","more","than",
+    "these","those","they","them","its","it's","you","your","our","ours","using","used",
+  ]);
+  const counts = new Map<string, number>();
+  for (const w of text.toLowerCase().match(/[a-z][a-z0-9-]{3,}/g) ?? []) {
+    if (stop.has(w)) continue;
+    counts.set(w, (counts.get(w) ?? 0) + 1);
+  }
+  return [...counts.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 4)
+    .map(([w]) => w[0].toUpperCase() + w.slice(1));
+}
+
+function mapResearch(query: string, r: ResearchResponse): SearchResult {
+  const summary = r.summary ?? r.local?.summary ?? "";
+  const pdfUrl = r.local?.supabase_url ?? "";
+  const id = r.local?.document_id ?? uid();
+  const firstSentence = summary.split(/[.!?]\s/)[0] ?? query;
+  const title = firstSentence.length > 90 ? `${firstSentence.slice(0, 87)}…` : firstSentence || query;
+  return {
+    id,
+    title,
+    summary,
+    confidence: 92,
+    tags: deriveTags(summary).length ? deriveTags(summary) : ["Research"],
+    pdfUrl,
+  };
+}
+
 export async function searchDocuments(query: string): Promise<SearchResult[]> {
-  if (BASE_URL) return http(`/search?q=${encodeURIComponent(query)}`);
+  if (BASE_URL) {
+    const raw = await http<ResearchResponse>(`/research`, {
+      method: "POST",
+      body: JSON.stringify({ query }),
+    });
+    const mapped = mapResearch(query, raw);
+    docCache.set(mapped.id, mapped);
+    return [mapped];
+  }
   await sleep(500);
-  return mockSearch(query);
+  const r = mockSearch(query);
+  r.forEach((d) => docCache.set(d.id, d));
+  return r;
 }
 
 export async function getDocument(id: string): Promise<SearchResult> {
-  if (BASE_URL) return http(`/documents/${id}`);
-  await sleep(150);
+  const cached = docCache.get(id);
+  if (cached) return cached;
   const doc = MOCK_DOCS.find((d) => d.id === id);
   if (!doc) throw new Error("Not found");
   return doc;
@@ -120,10 +182,20 @@ export async function askQuestion(
   history: ChatMessage[],
 ): Promise<ChatMessage> {
   if (BASE_URL) {
-    return http(`/qa`, {
-      method: "POST",
-      body: JSON.stringify({ docId, question, history }),
-    });
+    try {
+      const res = await http<{ answer?: string; content?: string }>(`/qa`, {
+        method: "POST",
+        body: JSON.stringify({ document_id: docId, question, history }),
+      });
+      return {
+        id: uid(),
+        role: "assistant",
+        content: res.answer ?? res.content ?? "(empty response)",
+        createdAt: new Date().toISOString(),
+      };
+    } catch {
+      // Fall back to mock if /qa isn't wired yet
+    }
   }
   await sleep(700);
   const doc = await getDocument(docId);
