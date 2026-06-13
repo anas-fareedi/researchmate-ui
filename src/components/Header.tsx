@@ -1,4 +1,4 @@
-import { Brain, Moon, Sun, History as HistoryIcon, LogOut, User as UserIcon } from "lucide-react";
+import { Brain, Moon, Sun, History as HistoryIcon, LogOut, User as UserIcon, Library as LibraryIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Select,
@@ -17,15 +17,20 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { useTheme } from "@/hooks/use-theme";
 import { useAuth } from "@/hooks/use-auth";
+import { UploadPdfButton } from "@/components/UploadPdfButton";
+import type { SearchResult } from "@/lib/api";
 
 type Props = {
   model: string;
   onModelChange: (m: string) => void;
   onOpenHistory: () => void;
+  onOpenLibrary: () => void;
+  onUploaded: (doc: SearchResult) => void;
   onHome: () => void;
 };
 
 export const MODELS = ["Neuron-v4", "Neuron-v3", "Neuron-Lite"];
+
 
 export function Header({ model, onModelChange, onOpenHistory, onHome }: Props) {
   const { theme, toggle } = useTheme();
