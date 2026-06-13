@@ -10,6 +10,18 @@ export type SearchResult = {
   confidence: number; // 0-100
   tags: string[];
   pdfUrl: string;
+  /** Server-side path returned by /research; required for /qa on research docs. */
+  pdfPath?: string;
+  filename?: string;
+  source?: "research" | "upload" | "library";
+};
+
+export type LibraryDocument = {
+  documentId: string;
+  filename: string;
+  supabaseUrl: string;
+  createdAt: string;
+  source: string;
 };
 
 export type ChatMessage = {
@@ -149,6 +161,9 @@ function mapResearch(query: string, r: ResearchResponse): SearchResult {
     confidence: 92,
     tags: deriveTags(summary).length ? deriveTags(summary) : ["Research"],
     pdfUrl,
+    pdfPath: r.pdf_path,
+    filename: r.local?.filename,
+    source: "research",
   };
 }
 
@@ -179,13 +194,17 @@ export async function getDocument(id: string): Promise<SearchResult> {
 export async function askQuestion(
   docId: string,
   question: string,
-  history: ChatMessage[],
+  _history: ChatMessage[],
 ): Promise<ChatMessage> {
   if (BASE_URL) {
     try {
+      const doc = await getDocument(docId).catch(() => null);
+      const body: Record<string, unknown> = { question };
+      if (doc?.pdfPath) body.pdf_path = doc.pdfPath;
+      if (docId) body.document_id = docId;
       const res = await http<{ answer?: string; content?: string }>(`/qa`, {
         method: "POST",
-        body: JSON.stringify({ document_id: docId, question, history }),
+        body: JSON.stringify(body),
       });
       return {
         id: uid(),
@@ -193,8 +212,13 @@ export async function askQuestion(
         content: res.answer ?? res.content ?? "(empty response)",
         createdAt: new Date().toISOString(),
       };
-    } catch {
-      // Fall back to mock if /qa isn't wired yet
+    } catch (e) {
+      return {
+        id: uid(),
+        role: "assistant",
+        content: `Couldn't reach Q&A backend: ${(e as Error).message}`,
+        createdAt: new Date().toISOString(),
+      };
     }
   }
   await sleep(700);
@@ -206,6 +230,93 @@ export async function askQuestion(
     createdAt: new Date().toISOString(),
   };
 }
+
+// ---------- LIBRARY / UPLOAD / HEALTH ----------
+type DocumentRow = {
+  document_id: string;
+  filename: string;
+  supabase_url?: string;
+  created_at?: string;
+  source?: string;
+};
+
+export async function getHealth(): Promise<{ status: string }> {
+  if (!BASE_URL) return { status: "mock" };
+  return http(`/health`);
+}
+
+export async function listDocuments(limit = 50): Promise<LibraryDocument[]> {
+  if (!BASE_URL) return [];
+  const res = await http<{ documents: DocumentRow[] }>(`/documents?limit=${limit}`);
+  return (res.documents ?? []).map((d) => ({
+    documentId: d.document_id,
+    filename: d.filename,
+    supabaseUrl: d.supabase_url ?? "",
+    createdAt: d.created_at ?? "",
+    source: d.source ?? "supabase",
+  }));
+}
+
+export function downloadPdfUrl(filename: string): string {
+  if (!BASE_URL) return "";
+  return `${BASE_URL}/download-pdf?filename=${encodeURIComponent(filename)}`;
+}
+
+type UploadResponse = {
+  document_id: string;
+  filename: string;
+  local_path?: string | null;
+  supabase_url?: string | null;
+  source?: string | null;
+  created_at?: string | null;
+};
+
+export async function uploadPdf(
+  file: File,
+  meta?: { title?: string; description?: string },
+): Promise<SearchResult> {
+  if (!BASE_URL) throw new Error("Backend not configured");
+  const fd = new FormData();
+  fd.append("file", file);
+  const qs = new URLSearchParams();
+  if (meta?.title) qs.set("title", meta.title);
+  if (meta?.description) qs.set("description", meta.description);
+  const res = await fetch(
+    `${BASE_URL}/upload-pdf${qs.toString() ? `?${qs}` : ""}`,
+    { method: "POST", body: fd },
+  );
+  if (!res.ok) throw new Error(`Upload ${res.status}: ${await res.text()}`);
+  const data = (await res.json()) as UploadResponse;
+  const mapped: SearchResult = {
+    id: data.document_id,
+    title: meta?.title || data.filename,
+    summary: meta?.description || "Uploaded PDF. Ask questions about its contents below.",
+    confidence: 100,
+    tags: ["Uploaded"],
+    pdfUrl: data.supabase_url ?? "",
+    pdfPath: data.local_path ?? undefined,
+    filename: data.filename,
+    source: "upload",
+  };
+  docCache.set(mapped.id, mapped);
+  return mapped;
+}
+
+export function libraryDocToResult(d: LibraryDocument): SearchResult {
+  const result: SearchResult = {
+    id: d.documentId,
+    title: d.filename,
+    summary: "Document from your library. Ask any question below.",
+    confidence: 100,
+    tags: ["Library"],
+    pdfUrl: d.supabaseUrl,
+    filename: d.filename,
+    source: "library",
+  };
+  docCache.set(result.id, result);
+  return result;
+}
+
 
 // ---------- HISTORY (Lovable Cloud, RLS-protected) ----------
 type HistoryRow = {

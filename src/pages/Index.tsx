@@ -7,6 +7,7 @@ import { ResultCard } from "@/components/ResultCard";
 import { QAPanel } from "@/components/QAPanel";
 import { PdfViewer } from "@/components/PdfViewer";
 import { HistoryDrawer } from "@/components/HistoryDrawer";
+import { LibraryDrawer } from "@/components/LibraryDrawer";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
 import {
@@ -19,6 +20,7 @@ import {
   type SearchResult,
 } from "@/lib/api";
 
+
 const Index = () => {
   const [model, setModel] = useState(MODELS[0]);
   const [query, setQuery] = useState("");
@@ -30,7 +32,19 @@ const Index = () => {
   const [historyId, setHistoryId] = useState<string | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [historyRefresh, setHistoryRefresh] = useState(0);
+  const [libraryOpen, setLibraryOpen] = useState(false);
+  const [libraryRefresh, setLibraryRefresh] = useState(0);
   const [pdfOpen, setPdfOpen] = useState(false); // for mobile
+
+  const openDoc = useCallback((doc: SearchResult) => {
+    setQuery(doc.title);
+    setResults([doc]);
+    setActiveDoc(doc);
+    setThreads({});
+    setHistoryId(null);
+    setPdfOpen(true);
+    setLibraryRefresh((n) => n + 1);
+  }, []);
 
   const persist = useCallback(
     async (next: { results?: SearchResult[]; threads?: Record<string, ChatMessage[]>; q?: string }) => {
@@ -138,6 +152,8 @@ const Index = () => {
         model={model}
         onModelChange={setModel}
         onOpenHistory={() => setHistoryOpen(true)}
+        onOpenLibrary={() => setLibraryOpen(true)}
+        onUploaded={openDoc}
         onHome={goHome}
       />
 
@@ -147,6 +163,14 @@ const Index = () => {
         onSelect={restoreHistory}
         refreshKey={historyRefresh}
       />
+
+      <LibraryDrawer
+        open={libraryOpen}
+        onOpenChange={setLibraryOpen}
+        onSelect={openDoc}
+        refreshKey={libraryRefresh}
+      />
+
 
       {!showResults && <Hero onSearch={runSearch} />}
 
