@@ -32,7 +32,19 @@ const Index = () => {
   const [historyId, setHistoryId] = useState<string | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [historyRefresh, setHistoryRefresh] = useState(0);
+  const [libraryOpen, setLibraryOpen] = useState(false);
+  const [libraryRefresh, setLibraryRefresh] = useState(0);
   const [pdfOpen, setPdfOpen] = useState(false); // for mobile
+
+  const openDoc = useCallback((doc: SearchResult) => {
+    setQuery(doc.title);
+    setResults([doc]);
+    setActiveDoc(doc);
+    setThreads({});
+    setHistoryId(null);
+    setPdfOpen(true);
+    setLibraryRefresh((n) => n + 1);
+  }, []);
 
   const persist = useCallback(
     async (next: { results?: SearchResult[]; threads?: Record<string, ChatMessage[]>; q?: string }) => {
