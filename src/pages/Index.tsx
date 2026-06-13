@@ -7,6 +7,7 @@ import { ResultCard } from "@/components/ResultCard";
 import { QAPanel } from "@/components/QAPanel";
 import { PdfViewer } from "@/components/PdfViewer";
 import { HistoryDrawer } from "@/components/HistoryDrawer";
+import { LibraryDrawer } from "@/components/LibraryDrawer";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
 import {
@@ -18,6 +19,7 @@ import {
   type HistoryItem,
   type SearchResult,
 } from "@/lib/api";
+
 
 const Index = () => {
   const [model, setModel] = useState(MODELS[0]);
