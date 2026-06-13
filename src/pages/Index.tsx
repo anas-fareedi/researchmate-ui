@@ -152,6 +152,8 @@ const Index = () => {
         model={model}
         onModelChange={setModel}
         onOpenHistory={() => setHistoryOpen(true)}
+        onOpenLibrary={() => setLibraryOpen(true)}
+        onUploaded={openDoc}
         onHome={goHome}
       />
 
@@ -161,6 +163,14 @@ const Index = () => {
         onSelect={restoreHistory}
         refreshKey={historyRefresh}
       />
+
+      <LibraryDrawer
+        open={libraryOpen}
+        onOpenChange={setLibraryOpen}
+        onSelect={openDoc}
+        refreshKey={libraryRefresh}
+      />
+
 
       {!showResults && <Hero onSearch={runSearch} />}
 
