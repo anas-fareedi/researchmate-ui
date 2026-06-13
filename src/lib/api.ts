@@ -10,6 +10,18 @@ export type SearchResult = {
   confidence: number; // 0-100
   tags: string[];
   pdfUrl: string;
+  /** Server-side path returned by /research; required for /qa on research docs. */
+  pdfPath?: string;
+  filename?: string;
+  source?: "research" | "upload" | "library";
+};
+
+export type LibraryDocument = {
+  documentId: string;
+  filename: string;
+  supabaseUrl: string;
+  createdAt: string;
+  source: string;
 };
 
 export type ChatMessage = {
