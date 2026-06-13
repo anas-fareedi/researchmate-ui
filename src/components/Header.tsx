@@ -32,7 +32,7 @@ type Props = {
 export const MODELS = ["Neuron-v4", "Neuron-v3", "Neuron-Lite"];
 
 
-export function Header({ model, onModelChange, onOpenHistory, onHome }: Props) {
+export function Header({ model, onModelChange, onOpenHistory, onOpenLibrary, onUploaded, onHome }: Props) {
   const { theme, toggle } = useTheme();
   const { user, signOut } = useAuth();
   const email = user?.email ?? "";
@@ -52,7 +52,17 @@ export function Header({ model, onModelChange, onOpenHistory, onHome }: Props) {
           <span className="font-semibold text-lg tracking-tight">NeuronAI</span>
         </button>
 
-        <div className="flex items-center gap-2 sm:gap-3">
+        <div className="flex items-center gap-1 sm:gap-2">
+          <UploadPdfButton onUploaded={onUploaded} />
+
+          <Button variant="ghost" size="sm" onClick={onOpenLibrary} className="hidden sm:inline-flex">
+            <LibraryIcon className="w-4 h-4 mr-1.5" />
+            Library
+          </Button>
+          <Button variant="ghost" size="icon" onClick={onOpenLibrary} className="sm:hidden" aria-label="Library">
+            <LibraryIcon className="w-4 h-4" />
+          </Button>
+
           <Button
             variant="ghost"
             size="sm"
@@ -65,6 +75,7 @@ export function Header({ model, onModelChange, onOpenHistory, onHome }: Props) {
           <Button variant="ghost" size="icon" onClick={onOpenHistory} className="sm:hidden" aria-label="History">
             <HistoryIcon className="w-4 h-4" />
           </Button>
+
 
           <Button
             variant="ghost"
