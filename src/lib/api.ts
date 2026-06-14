@@ -39,14 +39,25 @@ export type HistoryItem = {
   threads: Record<string, ChatMessage[]>; // docId -> messages
 };
 
-const BASE_URL = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.replace(/\/$/, "");
+const DIRECT_API_URL = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.replace(/\/$/, "");
+const SUPABASE_URL = (import.meta.env.VITE_SUPABASE_URL as string | undefined)?.replace(/\/$/, "");
+const FUNCTION_API_URL = SUPABASE_URL ? `${SUPABASE_URL}/functions/v1/researchmate-proxy` : "";
+const USE_DIRECT_API = import.meta.env.VITE_USE_DIRECT_API === "true";
+const BASE_URL = USE_DIRECT_API ? DIRECT_API_URL : FUNCTION_API_URL || DIRECT_API_URL;
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const uid = () => crypto.randomUUID();
 
 async function http<T>(path: string, init?: RequestInit): Promise<T> {
+  const headers: HeadersInit = { "Content-Type": "application/json", ...(init?.headers || {}) };
+  if (!USE_DIRECT_API && FUNCTION_API_URL) {
+    const publishableKey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string | undefined;
+    const { data } = await supabase.auth.getSession();
+    if (publishableKey) headers.apikey = publishableKey;
+    headers.Authorization = `Bearer ${data.session?.access_token ?? publishableKey ?? ""}`;
+  }
   const res = await fetch(`${BASE_URL}${path}`, {
-    headers: { "Content-Type": "application/json", ...(init?.headers || {}) },
+    headers,
     ...init,
   });
   if (!res.ok) throw new Error(`API ${res.status}: ${await res.text()}`);
