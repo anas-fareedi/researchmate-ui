@@ -276,8 +276,9 @@ export async function listDocuments(limit = 50): Promise<LibraryDocument[]> {
 }
 
 export function downloadPdfUrl(filename: string): string {
-  if (!BASE_URL) return "";
-  return `${BASE_URL}/download-pdf?filename=${encodeURIComponent(filename)}`;
+  const url = DIRECT_API_URL || BASE_URL;
+  if (!url) return "";
+  return `${url}/download-pdf?filename=${encodeURIComponent(filename)}`;
 }
 
 type UploadResponse = {
