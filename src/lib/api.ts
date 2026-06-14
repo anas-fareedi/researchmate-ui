@@ -39,14 +39,32 @@ export type HistoryItem = {
   threads: Record<string, ChatMessage[]>; // docId -> messages
 };
 
-const BASE_URL = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.replace(/\/$/, "");
+const DIRECT_API_URL = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.replace(/\/$/, "");
+const SUPABASE_URL = (import.meta.env.VITE_SUPABASE_URL as string | undefined)?.replace(/\/$/, "");
+const FUNCTION_API_URL = SUPABASE_URL ? `${SUPABASE_URL}/functions/v1/researchmate-proxy` : "";
+const USE_DIRECT_API = import.meta.env.VITE_USE_DIRECT_API === "true";
+const BASE_URL = USE_DIRECT_API ? DIRECT_API_URL : FUNCTION_API_URL || DIRECT_API_URL;
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const uid = () => crypto.randomUUID();
 
+async function backendHeaders(contentType: "json" | "none" = "json"): Promise<Headers> {
+  const headers = new Headers();
+  if (contentType === "json") headers.set("Content-Type", "application/json");
+  if (!USE_DIRECT_API && FUNCTION_API_URL) {
+    const publishableKey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string | undefined;
+    const { data } = await supabase.auth.getSession();
+    if (publishableKey) headers.set("apikey", publishableKey);
+    headers.set("Authorization", `Bearer ${data.session?.access_token ?? publishableKey ?? ""}`);
+  }
+  return headers;
+}
+
 async function http<T>(path: string, init?: RequestInit): Promise<T> {
+  const headers = await backendHeaders("json");
+  if (init?.headers) new Headers(init.headers).forEach((value, key) => headers.set(key, value));
   const res = await fetch(`${BASE_URL}${path}`, {
-    headers: { "Content-Type": "application/json", ...(init?.headers || {}) },
+    headers,
     ...init,
   });
   if (!res.ok) throw new Error(`API ${res.status}: ${await res.text()}`);
@@ -258,8 +276,9 @@ export async function listDocuments(limit = 50): Promise<LibraryDocument[]> {
 }
 
 export function downloadPdfUrl(filename: string): string {
-  if (!BASE_URL) return "";
-  return `${BASE_URL}/download-pdf?filename=${encodeURIComponent(filename)}`;
+  const url = DIRECT_API_URL || BASE_URL;
+  if (!url) return "";
+  return `${url}/download-pdf?filename=${encodeURIComponent(filename)}`;
 }
 
 type UploadResponse = {
@@ -283,7 +302,7 @@ export async function uploadPdf(
   if (meta?.description) qs.set("description", meta.description);
   const res = await fetch(
     `${BASE_URL}/upload-pdf${qs.toString() ? `?${qs}` : ""}`,
-    { method: "POST", body: fd },
+    { method: "POST", headers: await backendHeaders("none"), body: fd },
   );
   if (!res.ok) throw new Error(`Upload ${res.status}: ${await res.text()}`);
   const data = (await res.json()) as UploadResponse;
