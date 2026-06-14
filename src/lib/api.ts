@@ -48,14 +48,21 @@ const BASE_URL = USE_DIRECT_API ? DIRECT_API_URL : FUNCTION_API_URL || DIRECT_AP
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const uid = () => crypto.randomUUID();
 
-async function http<T>(path: string, init?: RequestInit): Promise<T> {
-  const headers: HeadersInit = { "Content-Type": "application/json", ...(init?.headers || {}) };
+async function backendHeaders(contentType: "json" | "none" = "json"): Promise<Headers> {
+  const headers = new Headers();
+  if (contentType === "json") headers.set("Content-Type", "application/json");
   if (!USE_DIRECT_API && FUNCTION_API_URL) {
     const publishableKey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string | undefined;
     const { data } = await supabase.auth.getSession();
-    if (publishableKey) headers.apikey = publishableKey;
-    headers.Authorization = `Bearer ${data.session?.access_token ?? publishableKey ?? ""}`;
+    if (publishableKey) headers.set("apikey", publishableKey);
+    headers.set("Authorization", `Bearer ${data.session?.access_token ?? publishableKey ?? ""}`);
   }
+  return headers;
+}
+
+async function http<T>(path: string, init?: RequestInit): Promise<T> {
+  const headers = await backendHeaders("json");
+  if (init?.headers) new Headers(init.headers).forEach((value, key) => headers.set(key, value));
   const res = await fetch(`${BASE_URL}${path}`, {
     headers,
     ...init,
@@ -294,7 +301,7 @@ export async function uploadPdf(
   if (meta?.description) qs.set("description", meta.description);
   const res = await fetch(
     `${BASE_URL}/upload-pdf${qs.toString() ? `?${qs}` : ""}`,
-    { method: "POST", body: fd },
+    { method: "POST", headers: await backendHeaders("none"), body: fd },
   );
   if (!res.ok) throw new Error(`Upload ${res.status}: ${await res.text()}`);
   const data = (await res.json()) as UploadResponse;
