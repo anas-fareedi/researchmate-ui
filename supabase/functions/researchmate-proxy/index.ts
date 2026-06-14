@@ -16,8 +16,11 @@ Deno.serve(async (req) => {
 
   try {
     const incomingUrl = new URL(req.url);
-    const [, , ...rest] = incomingUrl.pathname.split("/");
-    const proxyPath = rest.length ? `/${rest.join("/")}` : "/";
+    const marker = `/${FUNCTION_NAME}`;
+    const markerIndex = incomingUrl.pathname.indexOf(marker);
+    const proxyPath = markerIndex >= 0
+      ? incomingUrl.pathname.slice(markerIndex + marker.length) || "/"
+      : incomingUrl.pathname;
     const targetUrl = new URL(`${BACKEND_ORIGIN}${proxyPath}`);
     targetUrl.search = incomingUrl.search;
 
