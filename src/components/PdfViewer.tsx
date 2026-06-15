@@ -1,4 +1,4 @@
-import { Download, ExternalLink, X, Loader2, AlertCircle, ZoomIn, ZoomOut } from "lucide-react";
+import { Download, X, Loader2, AlertCircle, ZoomIn, ZoomOut } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Document, Page, pdfjs } from "react-pdf";
 import "react-pdf/dist/Page/AnnotationLayer.css";
@@ -53,15 +53,27 @@ export function PdfViewer({ doc, onClose }: Props) {
             <ZoomIn className="w-4 h-4" />
           </Button>
         </div>
-        <Button variant="ghost" size="sm" asChild>
-          <a href={doc.pdfUrl} target="_blank" rel="noreferrer">
-            <ExternalLink className="w-4 h-4 mr-1.5" /> Open
-          </a>
-        </Button>
-        <Button variant="ghost" size="sm" asChild>
-          <a href={doc.pdfUrl} download={`${doc.title || "document"}.pdf`}>
-            <Download className="w-4 h-4 mr-1.5" /> Download
-          </a>
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={async () => {
+            try {
+              const res = await fetch(doc.pdfUrl, { mode: "cors" });
+              const blob = await res.blob();
+              const url = URL.createObjectURL(blob);
+              const a = document.createElement("a");
+              a.href = url;
+              a.download = `${doc.title || "document"}.pdf`;
+              document.body.appendChild(a);
+              a.click();
+              a.remove();
+              setTimeout(() => URL.revokeObjectURL(url), 1000);
+            } catch {
+              /* ignore */
+            }
+          }}
+        >
+          <Download className="w-4 h-4 mr-1.5" /> Download
         </Button>
         <Button variant="ghost" size="icon" onClick={onClose} aria-label="Close preview">
           <X className="w-4 h-4" />
@@ -86,11 +98,6 @@ export function PdfViewer({ doc, onClose }: Props) {
             <p className="text-sm text-muted-foreground max-w-md">
               The PDF couldn't be rendered ({error}).
             </p>
-            <Button variant="default" size="sm" asChild>
-              <a href={doc.pdfUrl} target="_blank" rel="noreferrer">
-                <ExternalLink className="w-4 h-4 mr-1.5" /> Open in new tab
-              </a>
-            </Button>
           </div>
         )}
         <div className="flex flex-col items-center gap-4 py-4">
