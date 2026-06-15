@@ -1,7 +1,13 @@
-import { Download, ExternalLink, X, Loader2, AlertCircle } from "lucide-react";
+import { Download, ExternalLink, X, Loader2, AlertCircle, ZoomIn, ZoomOut } from "lucide-react";
 import { useEffect, useState } from "react";
+import { Document, Page, pdfjs } from "react-pdf";
+import "react-pdf/dist/Page/AnnotationLayer.css";
+import "react-pdf/dist/Page/TextLayer.css";
 import { Button } from "@/components/ui/button";
 import type { SearchResult } from "@/lib/api";
+
+// Configure pdf.js worker from CDN (matches installed pdfjs-dist version)
+pdfjs.GlobalWorkerOptions.workerSrc = `https://cdnjs.cloudflare.com/ajax/libs/pdf.js/${pdfjs.version}/pdf.worker.min.mjs`;
 
 type Props = {
   doc: SearchResult;
@@ -9,50 +15,50 @@ type Props = {
 };
 
 export function PdfViewer({ doc, onClose }: Props) {
-  const [blobUrl, setBlobUrl] = useState<string | null>(null);
+  const [numPages, setNumPages] = useState<number>(0);
+  const [scale, setScale] = useState<number>(1.1);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [containerWidth, setContainerWidth] = useState<number>(0);
 
   useEffect(() => {
-    let revoked: string | null = null;
-    let cancelled = false;
     setLoading(true);
     setError(null);
-    setBlobUrl(null);
-
-    (async () => {
-      try {
-        const res = await fetch(doc.pdfUrl, { mode: "cors" });
-        if (!res.ok) throw new Error(`Failed to fetch PDF (${res.status})`);
-        const blob = await res.blob();
-        if (cancelled) return;
-        const url = URL.createObjectURL(blob);
-        revoked = url;
-        setBlobUrl(url);
-      } catch (e) {
-        if (!cancelled) setError(e instanceof Error ? e.message : "Could not load PDF");
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    })();
-
-    return () => {
-      cancelled = true;
-      if (revoked) URL.revokeObjectURL(revoked);
-    };
+    setNumPages(0);
   }, [doc.pdfUrl]);
 
   return (
     <div className="rounded-2xl border border-border bg-card card-shadow flex flex-col h-full overflow-hidden">
       <div className="px-4 py-3 border-b border-border flex items-center gap-2">
         <h3 className="font-semibold text-sm truncate flex-1">{doc.title}</h3>
+        <div className="hidden sm:flex items-center gap-1 mr-1">
+          <Button
+            variant="ghost"
+            size="icon"
+            onClick={() => setScale((s) => Math.max(0.5, +(s - 0.1).toFixed(2)))}
+            aria-label="Zoom out"
+          >
+            <ZoomOut className="w-4 h-4" />
+          </Button>
+          <span className="text-xs text-muted-foreground w-10 text-center tabular-nums">
+            {Math.round(scale * 100)}%
+          </span>
+          <Button
+            variant="ghost"
+            size="icon"
+            onClick={() => setScale((s) => Math.min(3, +(s + 0.1).toFixed(2)))}
+            aria-label="Zoom in"
+          >
+            <ZoomIn className="w-4 h-4" />
+          </Button>
+        </div>
         <Button variant="ghost" size="sm" asChild>
           <a href={doc.pdfUrl} target="_blank" rel="noreferrer">
             <ExternalLink className="w-4 h-4 mr-1.5" /> Open
           </a>
         </Button>
         <Button variant="ghost" size="sm" asChild>
-          <a href={blobUrl ?? doc.pdfUrl} download={`${doc.title || "document"}.pdf`}>
+          <a href={doc.pdfUrl} download={`${doc.title || "document"}.pdf`}>
             <Download className="w-4 h-4 mr-1.5" /> Download
           </a>
         </Button>
@@ -60,18 +66,24 @@ export function PdfViewer({ doc, onClose }: Props) {
           <X className="w-4 h-4" />
         </Button>
       </div>
-      <div className="flex-1 bg-muted relative">
-        {loading && (
-          <div className="absolute inset-0 flex items-center justify-center text-muted-foreground gap-2 text-sm">
+      <div
+        className="flex-1 bg-muted relative overflow-auto"
+        ref={(el) => {
+          if (el && el.clientWidth && el.clientWidth !== containerWidth) {
+            setContainerWidth(el.clientWidth);
+          }
+        }}
+      >
+        {loading && !error && (
+          <div className="absolute inset-0 flex items-center justify-center text-muted-foreground gap-2 text-sm pointer-events-none">
             <Loader2 className="w-4 h-4 animate-spin" /> Loading PDF…
           </div>
         )}
-        {error && !loading && (
+        {error && (
           <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-6 text-center">
             <AlertCircle className="w-6 h-6 text-destructive" />
             <p className="text-sm text-muted-foreground max-w-md">
-              The PDF couldn't be embedded here ({error}). Your browser may be blocking
-              cross-origin PDFs.
+              The PDF couldn't be rendered ({error}).
             </p>
             <Button variant="default" size="sm" asChild>
               <a href={doc.pdfUrl} target="_blank" rel="noreferrer">
@@ -80,20 +92,36 @@ export function PdfViewer({ doc, onClose }: Props) {
             </Button>
           </div>
         )}
-        {blobUrl && !error && (
-          <object
-            data={blobUrl}
-            type="application/pdf"
-            className="w-full h-full min-h-[480px]"
-            aria-label={doc.title}
+        <div className="flex flex-col items-center gap-4 py-4">
+          <Document
+            file={doc.pdfUrl}
+            onLoadSuccess={({ numPages }) => {
+              setNumPages(numPages);
+              setLoading(false);
+            }}
+            onLoadError={(err) => {
+              setError(err?.message || "Failed to load PDF");
+              setLoading(false);
+            }}
+            loading=""
+            error=""
           >
-            <iframe
-              title={doc.title}
-              src={blobUrl}
-              className="w-full h-full min-h-[480px]"
-            />
-          </object>
-        )}
+            {Array.from({ length: numPages }, (_, i) => (
+              <div key={`page_${i + 1}`} className="shadow-md bg-white">
+                <Page
+                  pageNumber={i + 1}
+                  scale={scale}
+                  width={containerWidth ? Math.min(containerWidth - 32, 900) * (scale / 1.1) : undefined}
+                  renderAnnotationLayer
+                  renderTextLayer
+                />
+                <div className="text-center text-xs text-muted-foreground py-1 bg-card">
+                  Page {i + 1} of {numPages}
+                </div>
+              </div>
+            ))}
+          </Document>
+        </div>
       </div>
     </div>
   );
