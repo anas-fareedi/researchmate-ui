@@ -230,19 +230,21 @@ const Index = () => {
             </section>
 
             {/* RIGHT */}
-            <aside className={`${!pdfOpen && activeDoc ? "hidden lg:flex" : "flex"} lg:col-span-5 flex-col gap-5 lg:sticky lg:top-24 lg:self-start lg:h-[calc(100vh-7.5rem)]`}>
+            <aside className={`${!pdfOpen && activeDoc ? "hidden lg:flex" : "flex"} lg:col-span-5 flex-col gap-5 lg:sticky lg:top-24 lg:self-start lg:h-[calc(100vh-7.5rem)] lg:min-h-[640px]`}>
               {activeDoc ? (
                 <>
                   <div className="flex-1 min-h-[320px]">
                     <PdfViewer doc={activeDoc} onClose={() => { setActiveDoc(null); setPdfOpen(false); }} />
                   </div>
-                  <div className="flex-1 min-h-[320px]">
-                    <QAPanel
-                      doc={activeDoc}
-                      messages={activeMessages}
-                      loading={askingDocId === activeDoc.id}
-                      onAsk={handleAsk}
-                    />
+                  <div className="flex-1 min-h-[360px] flex">
+                    <div className="flex-1 min-h-0">
+                      <QAPanel
+                        doc={activeDoc}
+                        messages={activeMessages}
+                        loading={askingDocId === activeDoc.id}
+                        onAsk={handleAsk}
+                      />
+                    </div>
                   </div>
                 </>
               ) : (
