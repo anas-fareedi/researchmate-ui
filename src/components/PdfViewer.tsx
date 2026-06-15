@@ -7,7 +7,8 @@ import { Button } from "@/components/ui/button";
 import type { SearchResult } from "@/lib/api";
 
 // Configure pdf.js worker from CDN (matches installed pdfjs-dist version)
-pdfjs.GlobalWorkerOptions.workerSrc = `https://cdnjs.cloudflare.com/ajax/libs/pdf.js/${pdfjs.version}/pdf.worker.min.mjs`;
+// Load worker from unpkg, which mirrors all pdfjs-dist versions (cdnjs lags behind).
+pdfjs.GlobalWorkerOptions.workerSrc = `https://unpkg.com/pdfjs-dist@${pdfjs.version}/build/pdf.worker.min.mjs`;
 
 type Props = {
   doc: SearchResult;
