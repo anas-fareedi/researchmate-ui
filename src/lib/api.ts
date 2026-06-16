@@ -242,10 +242,13 @@ export async function askQuestion(
   question: string,
   _history: ChatMessage[],
 ): Promise<ChatMessage> {
+  const parsed = questionSchema.safeParse(question);
+  if (!parsed.success) throw new Error(parsed.error.issues[0].message);
+  const q = parsed.data;
   if (BASE_URL) {
     try {
       const doc = await getDocument(docId).catch(() => null);
-      const body: Record<string, unknown> = { question };
+      const body: Record<string, unknown> = { question: q };
       if (doc?.pdfPath) body.pdf_path = doc.pdfPath;
       if (docId) body.document_id = docId;
       const res = await http<{ answer?: string; content?: string }>(`/qa`, {
@@ -272,7 +275,7 @@ export async function askQuestion(
   return {
     id: uid(),
     role: "assistant",
-    content: mockAnswer(question, doc),
+    content: mockAnswer(q, doc),
     createdAt: new Date().toISOString(),
   };
 }
