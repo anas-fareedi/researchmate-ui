@@ -335,6 +335,13 @@ export async function uploadPdf(
   meta?: { title?: string; description?: string },
 ): Promise<SearchResult> {
   if (!BASE_URL) throw new Error("Backend not configured");
+  const fileParsed = pdfFileSchema.safeParse(file);
+  if (!fileParsed.success) throw new Error(fileParsed.error.issues[0].message);
+
+  const { data: userRes } = await supabase.auth.getUser();
+  const userId = userRes.user?.id;
+  if (!userId) throw new Error("You must be signed in to upload PDFs");
+
   const fd = new FormData();
   fd.append("file", file);
   const qs = new URLSearchParams();
@@ -346,6 +353,20 @@ export async function uploadPdf(
   );
   if (!res.ok) throw new Error(`Upload ${res.status}: ${await res.text()}`);
   const data = (await res.json()) as UploadResponse;
+
+  // Record ownership in Lovable Cloud so only this user sees the doc in their library.
+  const { error: ownErr } = await supabase.from("user_documents").upsert(
+    {
+      user_id: userId,
+      document_id: data.document_id,
+      filename: data.filename,
+      supabase_url: data.supabase_url ?? null,
+      source: data.source ?? "upload",
+    },
+    { onConflict: "user_id,document_id" },
+  );
+  if (ownErr) console.warn("Failed to record document ownership:", ownErr.message);
+
   const mapped: SearchResult = {
     id: data.document_id,
     title: meta?.title || data.filename,
