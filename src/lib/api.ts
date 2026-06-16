@@ -1,7 +1,32 @@
 // Frontend API: search/Q&A hit your AWS backend when VITE_API_BASE_URL is set
-// (mocked otherwise). History is always stored in Lovable Cloud (Postgres + RLS).
+// (mocked otherwise). History + per-user document ownership are stored in
+// Lovable Cloud (Postgres + RLS) so user A never sees user B's PDFs.
 
 import { supabase } from "@/integrations/supabase/client";
+import { z } from "zod";
+
+// ---------- Validation schemas ----------
+export const searchQuerySchema = z
+  .string()
+  .trim()
+  .min(1, "Query cannot be empty")
+  .max(500, "Query must be 500 characters or fewer");
+
+export const questionSchema = z
+  .string()
+  .trim()
+  .min(1, "Question cannot be empty")
+  .max(2000, "Question must be 2000 characters or fewer");
+
+const MAX_PDF_BYTES = 25 * 1024 * 1024; // 25 MB
+export const pdfFileSchema = z
+  .instanceof(File)
+  .refine((f) => f.size > 0, "File is empty")
+  .refine((f) => f.size <= MAX_PDF_BYTES, "PDF must be 25 MB or smaller")
+  .refine(
+    (f) => f.type === "application/pdf" || f.name.toLowerCase().endsWith(".pdf"),
+    "Only PDF files are supported",
+  );
 
 export type SearchResult = {
   id: string;
@@ -186,17 +211,20 @@ function mapResearch(query: string, r: ResearchResponse): SearchResult {
 }
 
 export async function searchDocuments(query: string): Promise<SearchResult[]> {
+  const parsed = searchQuerySchema.safeParse(query);
+  if (!parsed.success) throw new Error(parsed.error.issues[0].message);
+  const q = parsed.data;
   if (BASE_URL) {
     const raw = await http<ResearchResponse>(`/research`, {
       method: "POST",
-      body: JSON.stringify({ query }),
+      body: JSON.stringify({ query: q }),
     });
-    const mapped = mapResearch(query, raw);
+    const mapped = mapResearch(q, raw);
     docCache.set(mapped.id, mapped);
     return [mapped];
   }
   await sleep(500);
-  const r = mockSearch(query);
+  const r = mockSearch(q);
   r.forEach((d) => docCache.set(d.id, d));
   return r;
 }
@@ -214,10 +242,13 @@ export async function askQuestion(
   question: string,
   _history: ChatMessage[],
 ): Promise<ChatMessage> {
+  const parsed = questionSchema.safeParse(question);
+  if (!parsed.success) throw new Error(parsed.error.issues[0].message);
+  const q = parsed.data;
   if (BASE_URL) {
     try {
       const doc = await getDocument(docId).catch(() => null);
-      const body: Record<string, unknown> = { question };
+      const body: Record<string, unknown> = { question: q };
       if (doc?.pdfPath) body.pdf_path = doc.pdfPath;
       if (docId) body.document_id = docId;
       const res = await http<{ answer?: string; content?: string }>(`/qa`, {
@@ -244,7 +275,7 @@ export async function askQuestion(
   return {
     id: uid(),
     role: "assistant",
-    content: mockAnswer(question, doc),
+    content: mockAnswer(q, doc),
     createdAt: new Date().toISOString(),
   };
 }
@@ -264,14 +295,23 @@ export async function getHealth(): Promise<{ status: string }> {
 }
 
 export async function listDocuments(limit = 50): Promise<LibraryDocument[]> {
-  if (!BASE_URL) return [];
-  const res = await http<{ documents: DocumentRow[] }>(`/documents?limit=${limit}`);
-  return (res.documents ?? []).map((d) => ({
+  // Always source the library from the per-user ownership table in Lovable Cloud.
+  // We never call the backend's global /documents endpoint from the client because
+  // it is not user-scoped and would leak other users' PDFs.
+  const { data: userRes } = await supabase.auth.getUser();
+  if (!userRes.user) return [];
+  const { data, error } = await supabase
+    .from("user_documents")
+    .select("document_id, filename, supabase_url, source, created_at")
+    .order("created_at", { ascending: false })
+    .limit(limit);
+  if (error) throw error;
+  return (data ?? []).map((d) => ({
     documentId: d.document_id,
     filename: d.filename,
     supabaseUrl: d.supabase_url ?? "",
     createdAt: d.created_at ?? "",
-    source: d.source ?? "supabase",
+    source: d.source ?? "upload",
   }));
 }
 
@@ -295,6 +335,13 @@ export async function uploadPdf(
   meta?: { title?: string; description?: string },
 ): Promise<SearchResult> {
   if (!BASE_URL) throw new Error("Backend not configured");
+  const fileParsed = pdfFileSchema.safeParse(file);
+  if (!fileParsed.success) throw new Error(fileParsed.error.issues[0].message);
+
+  const { data: userRes } = await supabase.auth.getUser();
+  const userId = userRes.user?.id;
+  if (!userId) throw new Error("You must be signed in to upload PDFs");
+
   const fd = new FormData();
   fd.append("file", file);
   const qs = new URLSearchParams();
@@ -306,6 +353,20 @@ export async function uploadPdf(
   );
   if (!res.ok) throw new Error(`Upload ${res.status}: ${await res.text()}`);
   const data = (await res.json()) as UploadResponse;
+
+  // Record ownership in Lovable Cloud so only this user sees the doc in their library.
+  const { error: ownErr } = await supabase.from("user_documents").upsert(
+    {
+      user_id: userId,
+      document_id: data.document_id,
+      filename: data.filename,
+      supabase_url: data.supabase_url ?? null,
+      source: data.source ?? "upload",
+    },
+    { onConflict: "user_id,document_id" },
+  );
+  if (ownErr) console.warn("Failed to record document ownership:", ownErr.message);
+
   const mapped: SearchResult = {
     id: data.document_id,
     title: meta?.title || data.filename,
