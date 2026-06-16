@@ -211,17 +211,20 @@ function mapResearch(query: string, r: ResearchResponse): SearchResult {
 }
 
 export async function searchDocuments(query: string): Promise<SearchResult[]> {
+  const parsed = searchQuerySchema.safeParse(query);
+  if (!parsed.success) throw new Error(parsed.error.issues[0].message);
+  const q = parsed.data;
   if (BASE_URL) {
     const raw = await http<ResearchResponse>(`/research`, {
       method: "POST",
-      body: JSON.stringify({ query }),
+      body: JSON.stringify({ query: q }),
     });
-    const mapped = mapResearch(query, raw);
+    const mapped = mapResearch(q, raw);
     docCache.set(mapped.id, mapped);
     return [mapped];
   }
   await sleep(500);
-  const r = mockSearch(query);
+  const r = mockSearch(q);
   r.forEach((d) => docCache.set(d.id, d));
   return r;
 }
