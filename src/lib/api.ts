@@ -1,7 +1,32 @@
 // Frontend API: search/Q&A hit your AWS backend when VITE_API_BASE_URL is set
-// (mocked otherwise). History is always stored in Lovable Cloud (Postgres + RLS).
+// (mocked otherwise). History + per-user document ownership are stored in
+// Lovable Cloud (Postgres + RLS) so user A never sees user B's PDFs.
 
 import { supabase } from "@/integrations/supabase/client";
+import { z } from "zod";
+
+// ---------- Validation schemas ----------
+export const searchQuerySchema = z
+  .string()
+  .trim()
+  .min(1, "Query cannot be empty")
+  .max(500, "Query must be 500 characters or fewer");
+
+export const questionSchema = z
+  .string()
+  .trim()
+  .min(1, "Question cannot be empty")
+  .max(2000, "Question must be 2000 characters or fewer");
+
+const MAX_PDF_BYTES = 25 * 1024 * 1024; // 25 MB
+export const pdfFileSchema = z
+  .instanceof(File)
+  .refine((f) => f.size > 0, "File is empty")
+  .refine((f) => f.size <= MAX_PDF_BYTES, "PDF must be 25 MB or smaller")
+  .refine(
+    (f) => f.type === "application/pdf" || f.name.toLowerCase().endsWith(".pdf"),
+    "Only PDF files are supported",
+  );
 
 export type SearchResult = {
   id: string;
