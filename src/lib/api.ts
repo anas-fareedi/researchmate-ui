@@ -295,14 +295,23 @@ export async function getHealth(): Promise<{ status: string }> {
 }
 
 export async function listDocuments(limit = 50): Promise<LibraryDocument[]> {
-  if (!BASE_URL) return [];
-  const res = await http<{ documents: DocumentRow[] }>(`/documents?limit=${limit}`);
-  return (res.documents ?? []).map((d) => ({
+  // Always source the library from the per-user ownership table in Lovable Cloud.
+  // We never call the backend's global /documents endpoint from the client because
+  // it is not user-scoped and would leak other users' PDFs.
+  const { data: userRes } = await supabase.auth.getUser();
+  if (!userRes.user) return [];
+  const { data, error } = await supabase
+    .from("user_documents")
+    .select("document_id, filename, supabase_url, source, created_at")
+    .order("created_at", { ascending: false })
+    .limit(limit);
+  if (error) throw error;
+  return (data ?? []).map((d) => ({
     documentId: d.document_id,
     filename: d.filename,
     supabaseUrl: d.supabase_url ?? "",
     createdAt: d.created_at ?? "",
-    source: d.source ?? "supabase",
+    source: d.source ?? "upload",
   }));
 }
 
