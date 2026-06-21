@@ -258,7 +258,7 @@ const Index = () => {
       )}
 
       <footer className="container py-8 text-center text-xs text-muted-foreground">
-        NeuronAI · {new Date().getFullYear()}
+        ResearchMate · {new Date().getFullYear()}
       </footer>
     </div>
   );
