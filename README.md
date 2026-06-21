@@ -1,4 +1,4 @@
-# NeuronAI Frontend
+# ResearchMate Frontend
 
 AI-powered research UI: sign in → search → results with confidence → inline PDF preview + Q&A chat → per-user history.
 
