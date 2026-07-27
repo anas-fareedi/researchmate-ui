@@ -248,7 +248,9 @@ const Index = () => {
               {activeDoc ? (
                 <>
                   <div className="flex-1 min-h-[320px]">
-                    <PdfViewer doc={activeDoc} onClose={() => { setActiveDoc(null); setPdfOpen(false); }} />
+                    <Suspense fallback={<div className="h-full rounded-2xl border border-border bg-card grid place-items-center text-muted-foreground text-sm"><Loader2 className="w-4 h-4 animate-spin" /></div>}>
+                      <PdfViewer doc={activeDoc} onClose={() => { setActiveDoc(null); setPdfOpen(false); }} />
+                    </Suspense>
                   </div>
                   <div className="flex-1 min-h-[360px] flex">
                     <div className="flex-1 min-h-0">
