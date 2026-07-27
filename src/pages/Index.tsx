@@ -1,13 +1,10 @@
 import { ArrowLeft, Loader2 } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { lazy, Suspense, useCallback, useState } from "react";
 import { Header, MODELS } from "@/components/Header";
 import { Hero } from "@/components/Hero";
 import { SearchBar } from "@/components/SearchBar";
 import { ResultCard } from "@/components/ResultCard";
 import { QAPanel } from "@/components/QAPanel";
-import { PdfViewer } from "@/components/PdfViewer";
-import { HistoryDrawer } from "@/components/HistoryDrawer";
-import { LibraryDrawer } from "@/components/LibraryDrawer";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
 import {
@@ -19,6 +16,15 @@ import {
   type HistoryItem,
   type SearchResult,
 } from "@/lib/api";
+
+// Heavy / rarely-needed panels are code-split so first paint stays lean.
+const PdfViewer = lazy(() => import("@/components/PdfViewer").then((m) => ({ default: m.PdfViewer })));
+const HistoryDrawer = lazy(() =>
+  import("@/components/HistoryDrawer").then((m) => ({ default: m.HistoryDrawer })),
+);
+const LibraryDrawer = lazy(() =>
+  import("@/components/LibraryDrawer").then((m) => ({ default: m.LibraryDrawer })),
+);
 
 
 const Index = () => {
