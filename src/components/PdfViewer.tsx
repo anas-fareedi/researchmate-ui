@@ -4,7 +4,7 @@ import { Document, Page, pdfjs } from "react-pdf";
 import "react-pdf/dist/Page/AnnotationLayer.css";
 import "react-pdf/dist/Page/TextLayer.css";
 import { Button } from "@/components/ui/button";
-import type { SearchResult } from "@/lib/api";
+import { fetchPdfBlobUrl, type SearchResult } from "@/lib/api";
 
 // Load worker from unpkg — mirrors all pdfjs-dist versions (cdnjs lags behind).
 pdfjs.GlobalWorkerOptions.workerSrc = `https://unpkg.com/pdfjs-dist@${pdfjs.version}/build/pdf.worker.min.mjs`;
@@ -77,13 +77,47 @@ export function PdfViewer({ doc, onClose }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [containerWidth, setContainerWidth] = useState<number>(0);
+  const [resolvedUrl, setResolvedUrl] = useState<string>("");
   const containerRef = useRef<HTMLDivElement>(null);
 
+  // Resolve the file source: prefer a direct URL (Supabase-hosted PDFs), otherwise
+  // fetch the backend /download-pdf endpoint through the authed proxy as a blob.
   useEffect(() => {
+    let cancelled = false;
+    let objectUrl = "";
     setLoading(true);
     setError(null);
     setNumPages(0);
-  }, [doc.pdfUrl]);
+    setResolvedUrl("");
+
+    (async () => {
+      try {
+        if (doc.pdfUrl) {
+          if (!cancelled) setResolvedUrl(doc.pdfUrl);
+          return;
+        }
+        if (doc.filename) {
+          objectUrl = await fetchPdfBlobUrl(doc.filename);
+          if (!cancelled) setResolvedUrl(objectUrl);
+          return;
+        }
+        if (!cancelled) {
+          setError("No PDF file available for this document.");
+          setLoading(false);
+        }
+      } catch (e) {
+        if (!cancelled) {
+          setError((e as Error).message || "Failed to load PDF");
+          setLoading(false);
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [doc.pdfUrl, doc.filename]);
 
   // Track container width via ResizeObserver instead of a ref callback (avoids re-render loops).
   useLayoutEffect(() => {
@@ -112,7 +146,9 @@ export function PdfViewer({ doc, onClose }: Props) {
 
   const download = useCallback(async () => {
     try {
-      const res = await fetch(doc.pdfUrl, { mode: "cors" });
+      const src = resolvedUrl || (doc.filename ? await fetchPdfBlobUrl(doc.filename) : "");
+      if (!src) return;
+      const res = await fetch(src);
       const blob = await res.blob();
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
@@ -125,7 +161,7 @@ export function PdfViewer({ doc, onClose }: Props) {
     } catch {
       /* ignore */
     }
-  }, [doc.pdfUrl, doc.title]);
+  }, [resolvedUrl, doc.filename, doc.title]);
 
   return (
     <div className="rounded-2xl border border-border bg-card card-shadow flex flex-col h-full overflow-hidden">
@@ -175,7 +211,7 @@ export function PdfViewer({ doc, onClose }: Props) {
         )}
         <div className="flex flex-col items-center gap-4 py-4">
           <Document
-            file={doc.pdfUrl}
+            file={resolvedUrl || undefined}
             options={PDF_OPTIONS}
             onLoadSuccess={onLoadSuccess}
             onLoadError={onLoadError}
