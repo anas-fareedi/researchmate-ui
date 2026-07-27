@@ -163,19 +163,27 @@ const Index = () => {
         onHome={goHome}
       />
 
-      <HistoryDrawer
-        open={historyOpen}
-        onOpenChange={setHistoryOpen}
-        onSelect={restoreHistory}
-        refreshKey={historyRefresh}
-      />
+      {historyOpen && (
+        <Suspense fallback={null}>
+          <HistoryDrawer
+            open={historyOpen}
+            onOpenChange={setHistoryOpen}
+            onSelect={restoreHistory}
+            refreshKey={historyRefresh}
+          />
+        </Suspense>
+      )}
 
-      <LibraryDrawer
-        open={libraryOpen}
-        onOpenChange={setLibraryOpen}
-        onSelect={openDoc}
-        refreshKey={libraryRefresh}
-      />
+      {libraryOpen && (
+        <Suspense fallback={null}>
+          <LibraryDrawer
+            open={libraryOpen}
+            onOpenChange={setLibraryOpen}
+            onSelect={openDoc}
+            refreshKey={libraryRefresh}
+          />
+        </Suspense>
+      )}
 
 
       {!showResults && <Hero onSearch={runSearch} />}
