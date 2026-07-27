@@ -211,7 +211,7 @@ export function PdfViewer({ doc, onClose }: Props) {
         )}
         <div className="flex flex-col items-center gap-4 py-4">
           <Document
-            file={doc.pdfUrl}
+            file={resolvedUrl || undefined}
             options={PDF_OPTIONS}
             onLoadSuccess={onLoadSuccess}
             onLoadError={onLoadError}
