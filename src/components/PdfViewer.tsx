@@ -4,7 +4,7 @@ import { Document, Page, pdfjs } from "react-pdf";
 import "react-pdf/dist/Page/AnnotationLayer.css";
 import "react-pdf/dist/Page/TextLayer.css";
 import { Button } from "@/components/ui/button";
-import type { SearchResult } from "@/lib/api";
+import { fetchPdfBlobUrl, type SearchResult } from "@/lib/api";
 
 // Load worker from unpkg — mirrors all pdfjs-dist versions (cdnjs lags behind).
 pdfjs.GlobalWorkerOptions.workerSrc = `https://unpkg.com/pdfjs-dist@${pdfjs.version}/build/pdf.worker.min.mjs`;
