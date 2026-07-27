@@ -197,6 +197,7 @@ function mapResearch(query: string, r: ResearchResponse): SearchResult {
   const id = r.local?.document_id ?? uid();
   const firstSentence = summary.split(/[.!?]\s/)[0] ?? query;
   const title = firstSentence.length > 90 ? `${firstSentence.slice(0, 87)}…` : firstSentence || query;
+  const filename = r.local?.filename ?? (r.pdf_path ? r.pdf_path.split(/[\\/]/).pop() : undefined);
   return {
     id,
     title,
@@ -205,9 +206,21 @@ function mapResearch(query: string, r: ResearchResponse): SearchResult {
     tags: deriveTags(summary).length ? deriveTags(summary) : ["Research"],
     pdfUrl,
     pdfPath: r.pdf_path,
-    filename: r.local?.filename,
+    filename,
     source: "research",
   };
+}
+
+/** Fetch a PDF from the backend through the authed proxy and return a blob URL. */
+export async function fetchPdfBlobUrl(filename: string): Promise<string> {
+  if (!BASE_URL) throw new Error("Backend not configured");
+  const headers = await backendHeaders("none");
+  const res = await fetch(`${BASE_URL}/download-pdf?filename=${encodeURIComponent(filename)}`, {
+    headers,
+  });
+  if (!res.ok) throw new Error(`Download ${res.status}: ${await res.text()}`);
+  const blob = await res.blob();
+  return URL.createObjectURL(blob);
 }
 
 export async function searchDocuments(query: string): Promise<SearchResult[]> {
