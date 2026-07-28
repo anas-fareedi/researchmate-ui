@@ -1,5 +1,5 @@
 import { Moon, Sun, History as HistoryIcon, LogOut, User as UserIcon, Library as LibraryIcon } from "lucide-react";
-import logoAsset from "@/assets/researchmate-logo.png.asset.json";
+import logoUrl from "@/assets/researchmate-logo.png";
 import { Button } from "@/components/ui/button";
 import {
   Select,
@@ -48,7 +48,7 @@ export function Header({ model, onModelChange, onOpenHistory, onOpenLibrary, onU
           aria-label="ResearchMate home"
         >
           <span className="grid place-items-center w-9 h-9 rounded-xl bg-background overflow-hidden shadow-md group-hover:shadow-glow smooth">
-            <img src={logoAsset.url} alt="ResearchMate" className="w-full h-full object-contain" />
+            <img src={logoUrl} alt="ResearchMate" className="w-full h-full object-contain" />
           </span>
           <span className="font-semibold text-lg tracking-tight">ResearchMate</span>
         </button>

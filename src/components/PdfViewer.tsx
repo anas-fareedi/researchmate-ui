@@ -1,8 +1,9 @@
-import { Download, X, Loader2, AlertCircle, ZoomIn, ZoomOut } from "lucide-react";
+import { Download, X, Loader2, AlertCircle, ZoomIn, ZoomOut, RefreshCw } from "lucide-react";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Document, Page, pdfjs } from "react-pdf";
 import "react-pdf/dist/Page/AnnotationLayer.css";
 import "react-pdf/dist/Page/TextLayer.css";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { fetchPdfBlobUrl, type SearchResult } from "@/lib/api";
 
@@ -76,6 +77,9 @@ export function PdfViewer({ doc, onClose }: Props) {
   const [scale, setScale] = useState<number>(1.1);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [fetchProgress, setFetchProgress] = useState<number>(0); // 0..1 while downloading blob
+  const [renderProgress, setRenderProgress] = useState<number>(0); // 0..1 during pdf parse
+  const [reloadKey, setReloadKey] = useState(0);
   const [containerWidth, setContainerWidth] = useState<number>(0);
   const [resolvedUrl, setResolvedUrl] = useState<string>("");
   const containerRef = useRef<HTMLDivElement>(null);
@@ -89,6 +93,8 @@ export function PdfViewer({ doc, onClose }: Props) {
     setError(null);
     setNumPages(0);
     setResolvedUrl("");
+    setFetchProgress(0);
+    setRenderProgress(0);
 
     (async () => {
       try {
@@ -98,7 +104,10 @@ export function PdfViewer({ doc, onClose }: Props) {
         }
         if (doc.filename) {
           objectUrl = await fetchPdfBlobUrl(doc.filename);
-          if (!cancelled) setResolvedUrl(objectUrl);
+          if (!cancelled) {
+            setFetchProgress(1);
+            setResolvedUrl(objectUrl);
+          }
           return;
         }
         if (!cancelled) {
@@ -117,7 +126,7 @@ export function PdfViewer({ doc, onClose }: Props) {
       cancelled = true;
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [doc.pdfUrl, doc.filename]);
+  }, [doc.pdfUrl, doc.filename, reloadKey]);
 
   // Track container width via ResizeObserver instead of a ref callback (avoids re-render loops).
   useLayoutEffect(() => {
@@ -138,17 +147,30 @@ export function PdfViewer({ doc, onClose }: Props) {
   const onLoadSuccess = useCallback(({ numPages }: { numPages: number }) => {
     setNumPages(numPages);
     setLoading(false);
+    setRenderProgress(1);
   }, []);
   const onLoadError = useCallback((err: Error) => {
     setError(err?.message || "Failed to load PDF");
     setLoading(false);
   }, []);
+  const onLoadProgress = useCallback(({ loaded, total }: { loaded: number; total: number }) => {
+    if (total > 0) setRenderProgress(Math.min(1, loaded / total));
+  }, []);
+
+  const retry = useCallback(() => {
+    setError(null);
+    setReloadKey((k) => k + 1);
+  }, []);
 
   const download = useCallback(async () => {
     try {
       const src = resolvedUrl || (doc.filename ? await fetchPdfBlobUrl(doc.filename) : "");
-      if (!src) return;
+      if (!src) {
+        toast.error("Download unavailable", { description: "No PDF source could be resolved." });
+        return;
+      }
       const res = await fetch(src);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const blob = await res.blob();
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
@@ -158,10 +180,15 @@ export function PdfViewer({ doc, onClose }: Props) {
       a.click();
       a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
-    } catch {
-      /* ignore */
+    } catch (e) {
+      toast.error("Download failed", { description: (e as Error).message || "Please try again." });
     }
   }, [resolvedUrl, doc.filename, doc.title]);
+
+  const progressPct = Math.round(
+    ((fetchProgress > 0 ? fetchProgress : 0) * 40 + renderProgress * 60),
+  );
+
 
   return (
     <div className="rounded-2xl border border-border bg-card card-shadow flex flex-col h-full overflow-hidden">
@@ -197,16 +224,35 @@ export function PdfViewer({ doc, onClose }: Props) {
       </div>
       <div ref={containerRef} className="flex-1 bg-muted relative overflow-auto">
         {loading && !error && (
-          <div className="absolute inset-0 flex items-center justify-center text-muted-foreground gap-2 text-sm pointer-events-none">
-            <Loader2 className="w-4 h-4 animate-spin" /> Loading PDF…
+          <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 text-muted-foreground text-sm px-6">
+            <Loader2 className="w-5 h-5 animate-spin text-primary" />
+            <div className="w-56 max-w-full">
+              <div className="h-1.5 rounded-full bg-border overflow-hidden">
+                <div
+                  className="h-full bg-gradient-to-r from-primary to-primary-glow transition-all duration-300"
+                  style={{ width: `${Math.max(5, progressPct)}%` }}
+                />
+              </div>
+              <div className="mt-2 flex justify-between text-xs">
+                <span>{renderProgress > 0 ? "Rendering pages…" : fetchProgress > 0 ? "Downloading…" : "Preparing PDF…"}</span>
+                <span className="tabular-nums">{progressPct}%</span>
+              </div>
+            </div>
           </div>
         )}
         {error && (
           <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-6 text-center">
-            <AlertCircle className="w-6 h-6 text-destructive" />
-            <p className="text-sm text-muted-foreground max-w-md">
-              The PDF couldn't be rendered ({error}).
-            </p>
+            <AlertCircle className="w-7 h-7 text-destructive" />
+            <p className="text-sm font-medium">Couldn't load the PDF</p>
+            <p className="text-xs text-muted-foreground max-w-md break-words">{error}</p>
+            <div className="flex gap-2 mt-1">
+              <Button size="sm" variant="secondary" onClick={retry}>
+                <RefreshCw className="w-3.5 h-3.5 mr-1.5" /> Retry
+              </Button>
+              <Button size="sm" variant="outline" onClick={download}>
+                <Download className="w-3.5 h-3.5 mr-1.5" /> Download instead
+              </Button>
+            </div>
           </div>
         )}
         <div className="flex flex-col items-center gap-4 py-4">
@@ -215,6 +261,7 @@ export function PdfViewer({ doc, onClose }: Props) {
             options={PDF_OPTIONS}
             onLoadSuccess={onLoadSuccess}
             onLoadError={onLoadError}
+            onLoadProgress={onLoadProgress}
             loading=""
             error=""
           >
