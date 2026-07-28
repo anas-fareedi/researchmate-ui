@@ -1,4 +1,5 @@
-import { Brain, Moon, Sun, History as HistoryIcon, LogOut, User as UserIcon, Library as LibraryIcon } from "lucide-react";
+import { Moon, Sun, History as HistoryIcon, LogOut, User as UserIcon, Library as LibraryIcon } from "lucide-react";
+import logoAsset from "@/assets/researchmate-logo.png.asset.json";
 import { Button } from "@/components/ui/button";
 import {
   Select,
@@ -29,7 +30,7 @@ type Props = {
   onHome: () => void;
 };
 
-export const MODELS = ["Neuron-v4", "Neuron-v3", "Neuron-Lite"];
+export const MODELS = ["ResearchMate-v4", "ResearchMate-v3", "ResearchMate-Lite"];
 
 
 export function Header({ model, onModelChange, onOpenHistory, onOpenLibrary, onUploaded, onHome }: Props) {
@@ -44,12 +45,12 @@ export function Header({ model, onModelChange, onOpenHistory, onOpenLibrary, onU
         <button
           onClick={onHome}
           className="flex items-center gap-2.5 group focus:outline-none"
-          aria-label="NeuronAI home"
+          aria-label="ResearchMate home"
         >
-          <span className="grid place-items-center w-9 h-9 rounded-xl bg-gradient-to-br from-primary to-primary/60 text-primary-foreground shadow-md group-hover:shadow-glow smooth">
-            <Brain className="w-5 h-5" />
+          <span className="grid place-items-center w-9 h-9 rounded-xl bg-background overflow-hidden shadow-md group-hover:shadow-glow smooth">
+            <img src={logoAsset.url} alt="ResearchMate" className="w-full h-full object-contain" />
           </span>
-          <span className="font-semibold text-lg tracking-tight">NeuronAI</span>
+          <span className="font-semibold text-lg tracking-tight">ResearchMate</span>
         </button>
 
         <div className="flex items-center gap-1 sm:gap-2">
