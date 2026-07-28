@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 
 type Theme = "light" | "dark";
-const KEY = "neuronai_theme";
+const KEY = "researchmate_theme";
 
 export function useTheme() {
   const [theme, setTheme] = useState<Theme>(() => {
