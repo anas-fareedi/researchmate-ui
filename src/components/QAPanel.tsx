@@ -16,6 +16,22 @@ export function QAPanel({ doc, messages, loading, onAsk }: Props) {
   const [value, setValue] = useState("");
   const scrollRef = useRef<HTMLDivElement>(null);
 
+  // Track which assistant messages have finished (or should skip) typing.
+  // Any message present on first render or on doc change is considered "already seen".
+  const seenIdsRef = useRef<Set<string>>(new Set());
+  const [, force] = useState(0);
+  const currentDocId = doc?.id ?? null;
+  const prevDocIdRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (prevDocIdRef.current !== currentDocId) {
+      // On doc switch, mark all existing messages as seen (no replay animation).
+      seenIdsRef.current = new Set(messages.map((m) => m.id));
+      prevDocIdRef.current = currentDocId;
+      force((n) => n + 1);
+    }
+  }, [currentDocId, messages]);
+
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
   }, [messages, loading]);
@@ -26,6 +42,13 @@ export function QAPanel({ doc, messages, loading, onAsk }: Props) {
     if (!q || !doc) return;
     onAsk(q);
     setValue("");
+  };
+
+  const markSeen = (id: string) => {
+    if (!seenIdsRef.current.has(id)) {
+      seenIdsRef.current.add(id);
+      force((n) => n + 1);
+    }
   };
 
   return (
@@ -49,7 +72,13 @@ export function QAPanel({ doc, messages, loading, onAsk }: Props) {
         )}
 
         {messages.map((m) => (
-          <MessageBubble key={m.id} m={m} />
+          <MessageBubble
+            key={m.id}
+            m={m}
+            animate={m.role === "assistant" && !seenIdsRef.current.has(m.id)}
+            onDone={() => markSeen(m.id)}
+            onTick={() => scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight })}
+          />
         ))}
 
         {loading && (
@@ -84,10 +113,23 @@ export function QAPanel({ doc, messages, loading, onAsk }: Props) {
   );
 }
 
-function MessageBubble({ m }: { m: ChatMessage }) {
+function MessageBubble({
+  m,
+  animate,
+  onDone,
+  onTick,
+}: {
+  m: ChatMessage;
+  animate: boolean;
+  onDone: () => void;
+  onTick: () => void;
+}) {
   const isUser = m.role === "user";
+  const displayed = useTypewriter(m.content, animate, { onDone, onTick });
+  const showCursor = animate && displayed.length < m.content.length;
+
   return (
-    <div className={`flex ${isUser ? "justify-end" : "justify-start"}`}>
+    <div className={`flex ${isUser ? "justify-end" : "justify-start"} animate-fade-in`}>
       <div
         className={`max-w-[88%] rounded-2xl px-4 py-2.5 text-sm prose-chat ${
           isUser
@@ -98,11 +140,59 @@ function MessageBubble({ m }: { m: ChatMessage }) {
         {isUser ? (
           <p className="whitespace-pre-wrap">{m.content}</p>
         ) : (
-          <ReactMarkdown remarkPlugins={[remarkGfm]}>{m.content}</ReactMarkdown>
+          <>
+            <ReactMarkdown remarkPlugins={[remarkGfm]}>{displayed || "\u200B"}</ReactMarkdown>
+            {showCursor && (
+              <span className="inline-block w-1.5 h-4 -mb-0.5 ml-0.5 bg-primary/70 animate-pulse rounded-sm align-middle" />
+            )}
+          </>
         )}
       </div>
     </div>
   );
+}
+
+/** Word-by-word reveal for assistant messages. Skips animation when `enabled` is false. */
+function useTypewriter(
+  full: string,
+  enabled: boolean,
+  { onDone, onTick }: { onDone: () => void; onTick: () => void },
+) {
+  const [text, setText] = useState(enabled ? "" : full);
+  const doneRef = useRef(false);
+
+  useEffect(() => {
+    if (!enabled) {
+      setText(full);
+      return;
+    }
+    // Split into tokens keeping whitespace so markdown structure survives.
+    const tokens = full.match(/\s+|\S+/g) ?? [];
+    let i = 0;
+    setText("");
+    doneRef.current = false;
+
+    // Aim for ~20-25 tokens/second — feels like ChatGPT streaming.
+    const stepMs = Math.max(15, Math.min(45, 1200 / Math.max(20, tokens.length / 4)));
+
+    const timer = window.setInterval(() => {
+      i += 1;
+      setText(tokens.slice(0, i).join(""));
+      onTick();
+      if (i >= tokens.length) {
+        window.clearInterval(timer);
+        if (!doneRef.current) {
+          doneRef.current = true;
+          onDone();
+        }
+      }
+    }, stepMs);
+
+    return () => window.clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [full, enabled]);
+
+  return text;
 }
 
 function EmptyState({ text }: { text: string }) {
