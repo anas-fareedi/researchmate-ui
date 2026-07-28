@@ -76,6 +76,9 @@ export function PdfViewer({ doc, onClose }: Props) {
   const [scale, setScale] = useState<number>(1.1);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [fetchProgress, setFetchProgress] = useState<number>(0); // 0..1 while downloading blob
+  const [renderProgress, setRenderProgress] = useState<number>(0); // 0..1 during pdf parse
+  const [reloadKey, setReloadKey] = useState(0);
   const [containerWidth, setContainerWidth] = useState<number>(0);
   const [resolvedUrl, setResolvedUrl] = useState<string>("");
   const containerRef = useRef<HTMLDivElement>(null);
@@ -89,6 +92,8 @@ export function PdfViewer({ doc, onClose }: Props) {
     setError(null);
     setNumPages(0);
     setResolvedUrl("");
+    setFetchProgress(0);
+    setRenderProgress(0);
 
     (async () => {
       try {
@@ -98,7 +103,10 @@ export function PdfViewer({ doc, onClose }: Props) {
         }
         if (doc.filename) {
           objectUrl = await fetchPdfBlobUrl(doc.filename);
-          if (!cancelled) setResolvedUrl(objectUrl);
+          if (!cancelled) {
+            setFetchProgress(1);
+            setResolvedUrl(objectUrl);
+          }
           return;
         }
         if (!cancelled) {
@@ -117,7 +125,7 @@ export function PdfViewer({ doc, onClose }: Props) {
       cancelled = true;
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [doc.pdfUrl, doc.filename]);
+  }, [doc.pdfUrl, doc.filename, reloadKey]);
 
   // Track container width via ResizeObserver instead of a ref callback (avoids re-render loops).
   useLayoutEffect(() => {
@@ -138,17 +146,30 @@ export function PdfViewer({ doc, onClose }: Props) {
   const onLoadSuccess = useCallback(({ numPages }: { numPages: number }) => {
     setNumPages(numPages);
     setLoading(false);
+    setRenderProgress(1);
   }, []);
   const onLoadError = useCallback((err: Error) => {
     setError(err?.message || "Failed to load PDF");
     setLoading(false);
   }, []);
+  const onLoadProgress = useCallback(({ loaded, total }: { loaded: number; total: number }) => {
+    if (total > 0) setRenderProgress(Math.min(1, loaded / total));
+  }, []);
+
+  const retry = useCallback(() => {
+    setError(null);
+    setReloadKey((k) => k + 1);
+  }, []);
 
   const download = useCallback(async () => {
     try {
       const src = resolvedUrl || (doc.filename ? await fetchPdfBlobUrl(doc.filename) : "");
-      if (!src) return;
+      if (!src) {
+        toast.error("Download unavailable", { description: "No PDF source could be resolved." });
+        return;
+      }
       const res = await fetch(src);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const blob = await res.blob();
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
@@ -158,10 +179,15 @@ export function PdfViewer({ doc, onClose }: Props) {
       a.click();
       a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
-    } catch {
-      /* ignore */
+    } catch (e) {
+      toast.error("Download failed", { description: (e as Error).message || "Please try again." });
     }
   }, [resolvedUrl, doc.filename, doc.title]);
+
+  const progressPct = Math.round(
+    ((fetchProgress > 0 ? fetchProgress : 0) * 40 + renderProgress * 60),
+  );
+
 
   return (
     <div className="rounded-2xl border border-border bg-card card-shadow flex flex-col h-full overflow-hidden">
