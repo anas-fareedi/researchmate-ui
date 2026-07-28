@@ -1,8 +1,9 @@
-import { Download, X, Loader2, AlertCircle, ZoomIn, ZoomOut } from "lucide-react";
+import { Download, X, Loader2, AlertCircle, ZoomIn, ZoomOut, RefreshCw } from "lucide-react";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Document, Page, pdfjs } from "react-pdf";
 import "react-pdf/dist/Page/AnnotationLayer.css";
 import "react-pdf/dist/Page/TextLayer.css";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { fetchPdfBlobUrl, type SearchResult } from "@/lib/api";
 
