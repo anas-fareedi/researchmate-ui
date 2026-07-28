@@ -1,5 +1,5 @@
 import { Moon, Sun, History as HistoryIcon, LogOut, User as UserIcon, Library as LibraryIcon } from "lucide-react";
-import logoAsset from "@/assets/researchmate-logo.png.asset.json";
+import logoUrl from "@/assets/researchmate-logo.png";
 import { Button } from "@/components/ui/button";
 import {
   Select,
