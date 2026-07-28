@@ -75,7 +75,7 @@ export default function Auth() {
       <div className="w-full max-w-md">
         <Link to="/" className="flex items-center justify-center gap-2.5 mb-8">
           <span className="grid place-items-center w-10 h-10 rounded-xl bg-background overflow-hidden shadow-md">
-            <img src={logoAsset.url} alt="ResearchMate" className="w-full h-full object-contain" />
+            <img src={logoUrl} alt="ResearchMate" className="w-full h-full object-contain" />
           </span>
           <span className="font-semibold text-xl tracking-tight">ResearchMate</span>
         </Link>
