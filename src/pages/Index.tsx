@@ -107,6 +107,7 @@ const Index = () => {
   const handleAsk = useCallback(
     async (question: string) => {
       if (!activeDoc) return;
+      setRightTab("qa");
       const userMsg: ChatMessage = {
         id: newId(),
         role: "user",
@@ -119,6 +120,7 @@ const Index = () => {
       setThreads(nextThreads);
       setAskingDocId(activeDoc.id);
       try {
+
         const answer = await askQuestion(activeDoc.id, question, nextThread);
         const finalThread = [...nextThread, answer];
         const finalThreads = { ...threads, [activeDoc.id]: finalThread };
