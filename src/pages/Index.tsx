@@ -1,5 +1,5 @@
 import { ArrowLeft, FileText, Loader2, MessagesSquare } from "lucide-react";
-import { lazy, Suspense, useCallback, useEffect, useState } from "react";
+import { lazy, Suspense, useCallback, useState } from "react";
 import { Header, MODELS } from "@/components/Header";
 import { Hero } from "@/components/Hero";
 import { SearchBar } from "@/components/SearchBar";
