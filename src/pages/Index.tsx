@@ -43,6 +43,8 @@ const Index = () => {
   const [libraryOpen, setLibraryOpen] = useState(false);
   const [libraryRefresh, setLibraryRefresh] = useState(0);
   const [pdfOpen, setPdfOpen] = useState(false); // for mobile
+  const [rightTab, setRightTab] = useState<"preview" | "qa">("preview");
+
 
   const openDoc = useCallback((doc: SearchResult) => {
     setQuery(doc.title);
