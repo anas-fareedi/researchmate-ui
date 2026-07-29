@@ -53,8 +53,10 @@ const Index = () => {
     setThreads({});
     setHistoryId(null);
     setPdfOpen(true);
+    setRightTab("preview");
     setLibraryRefresh((n) => n + 1);
   }, []);
+
 
   const persist = useCallback(
     async (next: { results?: SearchResult[]; threads?: Record<string, ChatMessage[]>; q?: string }) => {
