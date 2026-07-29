@@ -13,23 +13,43 @@ export function UploadPdfButton({ onUploaded, iconOnly }: Props) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
 
+  const MAX_BYTES = 25 * 1024 * 1024; // keep in sync with pdfFileSchema
+
   const handle = async (file: File) => {
-    if (!file.name.toLowerCase().endsWith(".pdf")) {
-      toast.error("Only PDF files are supported");
+    const isPdfType = file.type === "application/pdf";
+    const isPdfExt = file.name.toLowerCase().endsWith(".pdf");
+    if (!isPdfType && !isPdfExt) {
+      toast.error("Unsupported file type", {
+        description: `"${file.name}" isn't a PDF. Please choose a .pdf file.`,
+      });
       return;
     }
+    if (file.size === 0) {
+      toast.error("Empty file", { description: `"${file.name}" is 0 bytes.` });
+      return;
+    }
+    if (file.size > MAX_BYTES) {
+      const mb = (file.size / (1024 * 1024)).toFixed(1);
+      toast.error("PDF too large", {
+        description: `"${file.name}" is ${mb} MB. Maximum allowed is 25 MB.`,
+      });
+      return;
+    }
+
     setBusy(true);
+    const pending = toast.loading(`Uploading ${file.name}…`);
     try {
       const doc = await uploadPdf(file, { title: file.name });
-      toast.success("PDF uploaded", { description: file.name });
+      toast.success("PDF uploaded", { id: pending, description: file.name });
       onUploaded(doc);
     } catch (e) {
-      toast.error("Upload failed", { description: (e as Error).message });
+      toast.error("Upload failed", { id: pending, description: (e as Error).message });
     } finally {
       setBusy(false);
       if (inputRef.current) inputRef.current.value = "";
     }
   };
+
 
   return (
     <>

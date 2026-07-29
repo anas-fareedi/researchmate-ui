@@ -1,4 +1,4 @@
-import { ArrowLeft, Loader2 } from "lucide-react";
+import { ArrowLeft, FileText, Loader2, MessagesSquare } from "lucide-react";
 import { lazy, Suspense, useCallback, useState } from "react";
 import { Header, MODELS } from "@/components/Header";
 import { Hero } from "@/components/Hero";
@@ -6,7 +6,9 @@ import { SearchBar } from "@/components/SearchBar";
 import { ResultCard } from "@/components/ResultCard";
 import { QAPanel } from "@/components/QAPanel";
 import { Button } from "@/components/ui/button";
+import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { toast } from "sonner";
+
 import {
   askQuestion,
   newId,
@@ -41,6 +43,8 @@ const Index = () => {
   const [libraryOpen, setLibraryOpen] = useState(false);
   const [libraryRefresh, setLibraryRefresh] = useState(0);
   const [pdfOpen, setPdfOpen] = useState(false); // for mobile
+  const [rightTab, setRightTab] = useState<"preview" | "qa">("preview");
+
 
   const openDoc = useCallback((doc: SearchResult) => {
     setQuery(doc.title);
@@ -49,8 +53,10 @@ const Index = () => {
     setThreads({});
     setHistoryId(null);
     setPdfOpen(true);
+    setRightTab("preview");
     setLibraryRefresh((n) => n + 1);
   }, []);
+
 
   const persist = useCallback(
     async (next: { results?: SearchResult[]; threads?: Record<string, ChatMessage[]>; q?: string }) => {
@@ -101,6 +107,7 @@ const Index = () => {
   const handleAsk = useCallback(
     async (question: string) => {
       if (!activeDoc) return;
+      setRightTab("qa");
       const userMsg: ChatMessage = {
         id: newId(),
         role: "user",
@@ -113,6 +120,7 @@ const Index = () => {
       setThreads(nextThreads);
       setAskingDocId(activeDoc.id);
       try {
+
         const answer = await askQuestion(activeDoc.id, question, nextThread);
         const finalThread = [...nextThread, answer];
         const finalThreads = { ...threads, [activeDoc.id]: finalThread };
@@ -245,32 +253,50 @@ const Index = () => {
               )}
             </section>
 
-            {/* RIGHT */}
-            <aside className={`${!pdfOpen && activeDoc ? "hidden lg:flex" : "flex"} lg:col-span-5 flex-col gap-5 lg:sticky lg:top-24 lg:self-start lg:h-[calc(100vh-7.5rem)] lg:min-h-[640px]`}>
-              {activeDoc ? (
-                <>
-                  <div className="flex-1 min-h-[320px]">
+            {/* RIGHT — tabbed so Q&A is always one click away, no scrolling */}
+            <aside className={`${!pdfOpen && activeDoc ? "hidden lg:flex" : "flex"} lg:col-span-5 flex-col lg:sticky lg:top-24 lg:self-start h-[calc(100vh-7.5rem)] min-h-[560px]`}>
+              <Tabs
+                value={rightTab}
+                onValueChange={(v) => setRightTab(v as "preview" | "qa")}
+                className="flex-1 flex flex-col min-h-0"
+              >
+                <TabsList className="grid grid-cols-2 mb-3 shrink-0">
+                  <TabsTrigger value="preview" disabled={!activeDoc} className="gap-1.5">
+                    <FileText className="w-3.5 h-3.5" /> Preview
+                  </TabsTrigger>
+                  <TabsTrigger value="qa" className="gap-1.5">
+                    <MessagesSquare className="w-3.5 h-3.5" /> Q&amp;A
+                    {activeDoc && activeMessages.length > 0 && (
+                      <span className="ml-1 text-[10px] px-1.5 py-0.5 rounded-full bg-primary/15 text-primary">
+                        {activeMessages.filter((m) => m.role === "user").length}
+                      </span>
+                    )}
+                  </TabsTrigger>
+                </TabsList>
+
+                <TabsContent value="preview" className="flex-1 min-h-0 mt-0 data-[state=inactive]:hidden">
+                  {activeDoc ? (
                     <Suspense fallback={<div className="h-full rounded-2xl border border-border bg-card grid place-items-center text-muted-foreground text-sm"><Loader2 className="w-4 h-4 animate-spin" /></div>}>
                       <PdfViewer doc={activeDoc} onClose={() => { setActiveDoc(null); setPdfOpen(false); }} />
                     </Suspense>
-                  </div>
-                  <div className="flex-1 min-h-[360px] flex">
-                    <div className="flex-1 min-h-0">
-                      <QAPanel
-                        doc={activeDoc}
-                        messages={activeMessages}
-                        loading={askingDocId === activeDoc.id}
-                        onAsk={handleAsk}
-                      />
+                  ) : (
+                    <div className="h-full rounded-2xl border border-border bg-card grid place-items-center text-sm text-muted-foreground p-6 text-center">
+                      Open a result to preview its PDF here.
                     </div>
-                  </div>
-                </>
-              ) : (
-                <div className="h-full min-h-[320px]">
-                  <QAPanel doc={null} messages={[]} onAsk={() => {}} />
-                </div>
-              )}
+                  )}
+                </TabsContent>
+
+                <TabsContent value="qa" className="flex-1 min-h-0 mt-0 data-[state=inactive]:hidden">
+                  <QAPanel
+                    doc={activeDoc}
+                    messages={activeMessages}
+                    loading={activeDoc ? askingDocId === activeDoc.id : false}
+                    onAsk={handleAsk}
+                  />
+                </TabsContent>
+              </Tabs>
             </aside>
+
           </div>
         </main>
       )}
