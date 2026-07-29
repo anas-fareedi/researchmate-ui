@@ -234,6 +234,25 @@ export async function searchDocuments(query: string): Promise<SearchResult[]> {
     });
     const mapped = mapResearch(q, raw);
     docCache.set(mapped.id, mapped);
+    // Record research PDF ownership so it shows up in the user's Generated library.
+    try {
+      const { data: userRes } = await supabase.auth.getUser();
+      const userId = userRes.user?.id;
+      if (userId && mapped.filename) {
+        await supabase.from("user_documents").upsert(
+          {
+            user_id: userId,
+            document_id: mapped.id,
+            filename: mapped.filename,
+            supabase_url: mapped.pdfUrl || null,
+            source: "research",
+          },
+          { onConflict: "user_id,document_id" },
+        );
+      }
+    } catch (e) {
+      console.warn("Couldn't record research document to library:", (e as Error).message);
+    }
     return [mapped];
   }
   await sleep(500);
@@ -241,6 +260,7 @@ export async function searchDocuments(query: string): Promise<SearchResult[]> {
   r.forEach((d) => docCache.set(d.id, d));
   return r;
 }
+
 
 export async function getDocument(id: string): Promise<SearchResult> {
   const cached = docCache.get(id);
@@ -426,7 +446,11 @@ export async function uploadPdf(
     },
     { onConflict: "user_id,document_id" },
   );
-  if (ownErr) console.warn("Failed to record document ownership:", ownErr.message);
+  if (ownErr) {
+    console.error("Failed to record document ownership:", ownErr);
+    throw new Error(`Uploaded, but couldn't save to your library: ${ownErr.message}`);
+  }
+
 
   const mapped: SearchResult = {
     id: data.document_id,
