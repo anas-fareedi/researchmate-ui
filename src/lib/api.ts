@@ -426,7 +426,11 @@ export async function uploadPdf(
     },
     { onConflict: "user_id,document_id" },
   );
-  if (ownErr) console.warn("Failed to record document ownership:", ownErr.message);
+  if (ownErr) {
+    console.error("Failed to record document ownership:", ownErr);
+    throw new Error(`Uploaded, but couldn't save to your library: ${ownErr.message}`);
+  }
+
 
   const mapped: SearchResult = {
     id: data.document_id,
