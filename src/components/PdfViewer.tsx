@@ -97,17 +97,24 @@ export function PdfViewer({ doc, onClose }: Props) {
     setRenderProgress(0);
 
     (async () => {
+      // Prefer fetching through the authed backend proxy by filename — this avoids
+      // cross-origin/CORS issues that break direct Supabase-hosted URLs in some browsers.
       try {
+        if (doc.filename) {
+          try {
+            objectUrl = await fetchPdfBlobUrl(doc.filename);
+            if (!cancelled) {
+              setFetchProgress(1);
+              setResolvedUrl(objectUrl);
+            }
+            return;
+          } catch (err) {
+            // fall through to direct URL if available
+            if (!doc.pdfUrl) throw err;
+          }
+        }
         if (doc.pdfUrl) {
           if (!cancelled) setResolvedUrl(doc.pdfUrl);
-          return;
-        }
-        if (doc.filename) {
-          objectUrl = await fetchPdfBlobUrl(doc.filename);
-          if (!cancelled) {
-            setFetchProgress(1);
-            setResolvedUrl(objectUrl);
-          }
           return;
         }
         if (!cancelled) {
@@ -121,6 +128,7 @@ export function PdfViewer({ doc, onClose }: Props) {
         }
       }
     })();
+
 
     return () => {
       cancelled = true;
