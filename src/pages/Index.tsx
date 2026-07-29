@@ -1,12 +1,14 @@
-import { ArrowLeft, Loader2 } from "lucide-react";
-import { lazy, Suspense, useCallback, useState } from "react";
+import { ArrowLeft, FileText, Loader2, MessagesSquare } from "lucide-react";
+import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { Header, MODELS } from "@/components/Header";
 import { Hero } from "@/components/Hero";
 import { SearchBar } from "@/components/SearchBar";
 import { ResultCard } from "@/components/ResultCard";
 import { QAPanel } from "@/components/QAPanel";
 import { Button } from "@/components/ui/button";
+import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { toast } from "sonner";
+
 import {
   askQuestion,
   newId,
