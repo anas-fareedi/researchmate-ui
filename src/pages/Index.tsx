@@ -89,6 +89,8 @@ const Index = () => {
         threads: {},
       });
       setHistoryRefresh((n) => n + 1);
+      setLibraryRefresh((n) => n + 1);
+
     } catch (e) {
       toast.error("Search failed", { description: (e as Error).message });
     } finally {
