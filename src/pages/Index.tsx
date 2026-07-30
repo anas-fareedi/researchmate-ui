@@ -282,7 +282,11 @@ const Index = () => {
                 <TabsContent value="preview" className="flex-1 min-h-0 mt-0 data-[state=inactive]:hidden">
                   {activeDoc ? (
                     <Suspense fallback={<div className="h-full rounded-2xl border border-border bg-card grid place-items-center text-muted-foreground text-sm"><Loader2 className="w-4 h-4 animate-spin" /></div>}>
-                      <PdfViewer doc={activeDoc} onClose={() => { setActiveDoc(null); setPdfOpen(false); }} />
+                      <PdfViewer
+                        doc={activeDoc}
+                        onClose={() => { setActiveDoc(null); setPdfOpen(false); }}
+                        onStatusChange={setDocStatus}
+                      />
                     </Suspense>
                   ) : (
                     <div className="h-full rounded-2xl border border-border bg-card grid place-items-center text-sm text-muted-foreground p-6 text-center">
@@ -296,6 +300,7 @@ const Index = () => {
                     doc={activeDoc}
                     messages={activeMessages}
                     loading={activeDoc ? askingDocId === activeDoc.id : false}
+                    preparing={!!activeDoc && docStatus === "loading"}
                     onAsk={handleAsk}
                   />
                 </TabsContent>
