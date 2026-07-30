@@ -13,7 +13,10 @@ pdfjs.GlobalWorkerOptions.workerSrc = `https://unpkg.com/pdfjs-dist@${pdfjs.vers
 type Props = {
   doc: SearchResult;
   onClose: () => void;
+  /** Reports readiness so callers can show a "Processing…" state elsewhere. */
+  onStatusChange?: (status: "loading" | "ready" | "error") => void;
 };
+
 
 // Stable Document options prevent react-pdf from reloading the file on every render.
 const PDF_OPTIONS = {
@@ -72,7 +75,7 @@ const LazyPage = memo(function LazyPage({
   );
 });
 
-export function PdfViewer({ doc, onClose }: Props) {
+export function PdfViewer({ doc, onClose, onStatusChange }: Props) {
   const [numPages, setNumPages] = useState<number>(0);
   const [scale, setScale] = useState<number>(1.1);
   const [error, setError] = useState<string | null>(null);
