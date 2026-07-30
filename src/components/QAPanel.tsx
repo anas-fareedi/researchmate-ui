@@ -9,10 +9,12 @@ type Props = {
   doc: SearchResult | null;
   messages: ChatMessage[];
   loading?: boolean;
+  /** Document is still being prepared (downloaded/parsed) — Q&A not ready yet. */
+  preparing?: boolean;
   onAsk: (q: string) => void;
 };
 
-export function QAPanel({ doc, messages, loading, onAsk }: Props) {
+export function QAPanel({ doc, messages, loading, preparing, onAsk }: Props) {
   const [value, setValue] = useState("");
   const scrollRef = useRef<HTMLDivElement>(null);
 
