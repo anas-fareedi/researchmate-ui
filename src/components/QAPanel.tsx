@@ -9,10 +9,12 @@ type Props = {
   doc: SearchResult | null;
   messages: ChatMessage[];
   loading?: boolean;
+  /** Document is still being prepared (downloaded/parsed) — Q&A not ready yet. */
+  preparing?: boolean;
   onAsk: (q: string) => void;
 };
 
-export function QAPanel({ doc, messages, loading, onAsk }: Props) {
+export function QAPanel({ doc, messages, loading, preparing, onAsk }: Props) {
   const [value, setValue] = useState("");
   const scrollRef = useRef<HTMLDivElement>(null);
 
@@ -53,17 +55,25 @@ export function QAPanel({ doc, messages, loading, onAsk }: Props) {
 
   return (
     <div className="rounded-2xl border border-border bg-card card-shadow flex flex-col h-full overflow-hidden">
-      <div className="px-5 py-4 border-b border-border flex items-center gap-2">
+      <div className="px-5 py-3 border-b border-border flex items-center gap-2 shrink-0">
         <span className="w-2 h-2 rounded-full bg-primary" />
-        <h3 className="font-semibold">Document Q&amp;A</h3>
+        <h3 className="font-semibold text-sm">Document Q&amp;A</h3>
         {doc && (
-          <span className="ml-auto text-xs text-muted-foreground truncate max-w-[60%]">
+          <span className="ml-auto text-xs text-muted-foreground truncate max-w-[55%]">
             {doc.title}
           </span>
         )}
       </div>
 
+      {doc && preparing && (
+        <div className="px-5 py-2 border-b border-border bg-accent/40 flex items-center gap-2 text-xs text-muted-foreground shrink-0">
+          <Loader2 className="w-3.5 h-3.5 animate-spin text-primary" />
+          Processing document… Q&amp;A will be ready in a moment.
+        </div>
+      )}
+
       <div ref={scrollRef} className="flex-1 min-h-0 overflow-y-auto px-5 py-4 space-y-4">
+
         {!doc && (
           <EmptyState text="Open a result on the left to start asking questions about it." />
         )}
@@ -89,19 +99,25 @@ export function QAPanel({ doc, messages, loading, onAsk }: Props) {
         )}
       </div>
 
-      <form onSubmit={submit} className="p-3 border-t border-border bg-background/40">
+      <form onSubmit={submit} className="p-3 border-t border-border bg-background/40 shrink-0">
         <div className="flex items-center gap-2 rounded-xl border border-border bg-background pl-3 pr-1.5 py-1 focus-within:border-primary/60 smooth">
           <input
             value={value}
             onChange={(e) => setValue(e.target.value)}
-            placeholder={doc ? "Ask a question about this report…" : "Open a document first"}
-            disabled={!doc || loading}
+            placeholder={
+              !doc
+                ? "Open a document first"
+                : preparing
+                  ? "Processing document…"
+                  : "Ask a question about this report…"
+            }
+            disabled={!doc || loading || preparing}
             className="flex-1 bg-transparent outline-none text-sm py-2 disabled:opacity-50"
           />
           <Button
             type="submit"
             size="icon"
-            disabled={!doc || loading || !value.trim()}
+            disabled={!doc || loading || preparing || !value.trim()}
             className="rounded-lg bg-gradient-to-r from-primary to-primary-glow text-primary-foreground"
             aria-label="Send"
           >
@@ -109,6 +125,7 @@ export function QAPanel({ doc, messages, loading, onAsk }: Props) {
           </Button>
         </div>
       </form>
+
     </div>
   );
 }

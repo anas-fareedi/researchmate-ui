@@ -44,6 +44,7 @@ const Index = () => {
   const [libraryRefresh, setLibraryRefresh] = useState(0);
   const [pdfOpen, setPdfOpen] = useState(false); // for mobile
   const [rightTab, setRightTab] = useState<"preview" | "qa">("preview");
+  const [docStatus, setDocStatus] = useState<"loading" | "ready" | "error">("loading");
 
 
   const openDoc = useCallback((doc: SearchResult) => {
@@ -54,8 +55,10 @@ const Index = () => {
     setHistoryId(null);
     setPdfOpen(true);
     setRightTab("preview");
+    setDocStatus("loading");
     setLibraryRefresh((n) => n + 1);
   }, []);
+
 
 
   const persist = useCallback(
@@ -242,6 +245,8 @@ const Index = () => {
                     onOpen={() => {
                       setActiveDoc(r);
                       setPdfOpen(true);
+                      setDocStatus("loading");
+                      setRightTab("preview");
                     }}
                   />
                 ))}
@@ -254,7 +259,7 @@ const Index = () => {
             </section>
 
             {/* RIGHT — tabbed so Q&A is always one click away, no scrolling */}
-            <aside className={`${!pdfOpen && activeDoc ? "hidden lg:flex" : "flex"} lg:col-span-5 flex-col lg:sticky lg:top-24 lg:self-start h-[calc(100vh-7.5rem)] min-h-[560px]`}>
+            <aside className={`${!pdfOpen && activeDoc ? "hidden lg:flex" : "flex"} lg:col-span-5 flex-col lg:sticky lg:top-24 lg:self-start h-[75dvh] min-h-[380px] max-h-[calc(100dvh-8rem)] lg:h-[calc(100dvh-7.5rem)] lg:min-h-[420px]`}>
               <Tabs
                 value={rightTab}
                 onValueChange={(v) => setRightTab(v as "preview" | "qa")}
@@ -277,7 +282,11 @@ const Index = () => {
                 <TabsContent value="preview" className="flex-1 min-h-0 mt-0 data-[state=inactive]:hidden">
                   {activeDoc ? (
                     <Suspense fallback={<div className="h-full rounded-2xl border border-border bg-card grid place-items-center text-muted-foreground text-sm"><Loader2 className="w-4 h-4 animate-spin" /></div>}>
-                      <PdfViewer doc={activeDoc} onClose={() => { setActiveDoc(null); setPdfOpen(false); }} />
+                      <PdfViewer
+                        doc={activeDoc}
+                        onClose={() => { setActiveDoc(null); setPdfOpen(false); }}
+                        onStatusChange={setDocStatus}
+                      />
                     </Suspense>
                   ) : (
                     <div className="h-full rounded-2xl border border-border bg-card grid place-items-center text-sm text-muted-foreground p-6 text-center">
@@ -291,6 +300,7 @@ const Index = () => {
                     doc={activeDoc}
                     messages={activeMessages}
                     loading={activeDoc ? askingDocId === activeDoc.id : false}
+                    preparing={!!activeDoc && docStatus === "loading"}
                     onAsk={handleAsk}
                   />
                 </TabsContent>
