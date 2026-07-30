@@ -55,17 +55,25 @@ export function QAPanel({ doc, messages, loading, preparing, onAsk }: Props) {
 
   return (
     <div className="rounded-2xl border border-border bg-card card-shadow flex flex-col h-full overflow-hidden">
-      <div className="px-5 py-4 border-b border-border flex items-center gap-2">
+      <div className="px-5 py-3 border-b border-border flex items-center gap-2 shrink-0">
         <span className="w-2 h-2 rounded-full bg-primary" />
-        <h3 className="font-semibold">Document Q&amp;A</h3>
+        <h3 className="font-semibold text-sm">Document Q&amp;A</h3>
         {doc && (
-          <span className="ml-auto text-xs text-muted-foreground truncate max-w-[60%]">
+          <span className="ml-auto text-xs text-muted-foreground truncate max-w-[55%]">
             {doc.title}
           </span>
         )}
       </div>
 
+      {doc && preparing && (
+        <div className="px-5 py-2 border-b border-border bg-accent/40 flex items-center gap-2 text-xs text-muted-foreground shrink-0">
+          <Loader2 className="w-3.5 h-3.5 animate-spin text-primary" />
+          Processing document… Q&amp;A will be ready in a moment.
+        </div>
+      )}
+
       <div ref={scrollRef} className="flex-1 min-h-0 overflow-y-auto px-5 py-4 space-y-4">
+
         {!doc && (
           <EmptyState text="Open a result on the left to start asking questions about it." />
         )}
