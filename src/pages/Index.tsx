@@ -259,7 +259,7 @@ const Index = () => {
             </section>
 
             {/* RIGHT — tabbed so Q&A is always one click away, no scrolling */}
-            <aside className={`${!pdfOpen && activeDoc ? "hidden lg:flex" : "flex"} lg:col-span-5 flex-col lg:sticky lg:top-24 lg:self-start h-[calc(100vh-7.5rem)] min-h-[560px]`}>
+            <aside className={`${!pdfOpen && activeDoc ? "hidden lg:flex" : "flex"} lg:col-span-5 flex-col lg:sticky lg:top-24 lg:self-start h-[75dvh] min-h-[380px] max-h-[calc(100dvh-8rem)] lg:h-[calc(100dvh-7.5rem)] lg:min-h-[420px]`}>
               <Tabs
                 value={rightTab}
                 onValueChange={(v) => setRightTab(v as "preview" | "qa")}
