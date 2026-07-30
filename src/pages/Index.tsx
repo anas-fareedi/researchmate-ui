@@ -44,6 +44,7 @@ const Index = () => {
   const [libraryRefresh, setLibraryRefresh] = useState(0);
   const [pdfOpen, setPdfOpen] = useState(false); // for mobile
   const [rightTab, setRightTab] = useState<"preview" | "qa">("preview");
+  const [docStatus, setDocStatus] = useState<"loading" | "ready" | "error">("loading");
 
 
   const openDoc = useCallback((doc: SearchResult) => {
@@ -54,8 +55,10 @@ const Index = () => {
     setHistoryId(null);
     setPdfOpen(true);
     setRightTab("preview");
+    setDocStatus("loading");
     setLibraryRefresh((n) => n + 1);
   }, []);
+
 
 
   const persist = useCallback(
