@@ -411,9 +411,75 @@ type UploadResponse = {
   created_at?: string | null;
 };
 
+export class UploadCancelledError extends Error {
+  constructor() {
+    super("Upload cancelled");
+    this.name = "UploadCancelledError";
+  }
+}
+
+export type UploadOptions = {
+  /** 0..1 while bytes are being sent; called with 1 once the body is fully uploaded. */
+  onProgress?: (progress: number) => void;
+  /** Fires when the server has received the file and is processing it. */
+  onProcessing?: () => void;
+  signal?: AbortSignal;
+};
+
+/** XHR-based POST so we get real upload progress + cancellation. */
+function xhrUpload(
+  url: string,
+  body: FormData,
+  headers: Headers,
+  opts?: UploadOptions,
+): Promise<UploadResponse> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", url);
+    headers.forEach((value, key) => xhr.setRequestHeader(key, value));
+
+    const abort = () => xhr.abort();
+    if (opts?.signal) {
+      if (opts.signal.aborted) return reject(new UploadCancelledError());
+      opts.signal.addEventListener("abort", abort, { once: true });
+    }
+    const cleanup = () => opts?.signal?.removeEventListener("abort", abort);
+
+    xhr.upload.onprogress = (e) => {
+      if (e.lengthComputable) opts?.onProgress?.(Math.min(1, e.loaded / e.total));
+    };
+    xhr.upload.onload = () => {
+      opts?.onProgress?.(1);
+      opts?.onProcessing?.();
+    };
+    xhr.onabort = () => {
+      cleanup();
+      reject(new UploadCancelledError());
+    };
+    xhr.onerror = () => {
+      cleanup();
+      reject(new Error("Network error during upload"));
+    };
+    xhr.onload = () => {
+      cleanup();
+      if (xhr.status < 200 || xhr.status >= 300) {
+        reject(new Error(`Upload ${xhr.status}: ${xhr.responseText}`));
+        return;
+      }
+      try {
+        resolve(JSON.parse(xhr.responseText) as UploadResponse);
+      } catch {
+        reject(new Error("Upload succeeded but the response was not valid JSON"));
+      }
+    };
+    xhr.send(body);
+  });
+}
+
 export async function uploadPdf(
   file: File,
   meta?: { title?: string; description?: string },
+  opts?: UploadOptions,
 ): Promise<SearchResult> {
   if (!BASE_URL) throw new Error("Backend not configured");
   const fileParsed = pdfFileSchema.safeParse(file);
@@ -428,12 +494,12 @@ export async function uploadPdf(
   const qs = new URLSearchParams();
   if (meta?.title) qs.set("title", meta.title);
   if (meta?.description) qs.set("description", meta.description);
-  const res = await fetch(
+  const data = await xhrUpload(
     `${BASE_URL}/upload-pdf${qs.toString() ? `?${qs}` : ""}`,
-    { method: "POST", headers: await backendHeaders("none"), body: fd },
+    fd,
+    await backendHeaders("none"),
+    opts,
   );
-  if (!res.ok) throw new Error(`Upload ${res.status}: ${await res.text()}`);
-  const data = (await res.json()) as UploadResponse;
 
   // Record ownership in Lovable Cloud so only this user sees the doc in their library.
   const { error: ownErr } = await supabase.from("user_documents").upsert(
