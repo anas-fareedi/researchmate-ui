@@ -245,6 +245,8 @@ const Index = () => {
                     onOpen={() => {
                       setActiveDoc(r);
                       setPdfOpen(true);
+                      setDocStatus("loading");
+                      setRightTab("preview");
                     }}
                   />
                 ))}
