@@ -99,19 +99,25 @@ export function QAPanel({ doc, messages, loading, preparing, onAsk }: Props) {
         )}
       </div>
 
-      <form onSubmit={submit} className="p-3 border-t border-border bg-background/40">
+      <form onSubmit={submit} className="p-3 border-t border-border bg-background/40 shrink-0">
         <div className="flex items-center gap-2 rounded-xl border border-border bg-background pl-3 pr-1.5 py-1 focus-within:border-primary/60 smooth">
           <input
             value={value}
             onChange={(e) => setValue(e.target.value)}
-            placeholder={doc ? "Ask a question about this report…" : "Open a document first"}
-            disabled={!doc || loading}
+            placeholder={
+              !doc
+                ? "Open a document first"
+                : preparing
+                  ? "Processing document…"
+                  : "Ask a question about this report…"
+            }
+            disabled={!doc || loading || preparing}
             className="flex-1 bg-transparent outline-none text-sm py-2 disabled:opacity-50"
           />
           <Button
             type="submit"
             size="icon"
-            disabled={!doc || loading || !value.trim()}
+            disabled={!doc || loading || preparing || !value.trim()}
             className="rounded-lg bg-gradient-to-r from-primary to-primary-glow text-primary-foreground"
             aria-label="Send"
           >
@@ -119,6 +125,7 @@ export function QAPanel({ doc, messages, loading, preparing, onAsk }: Props) {
           </Button>
         </div>
       </form>
+
     </div>
   );
 }
