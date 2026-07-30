@@ -173,6 +173,11 @@ export function PdfViewer({ doc, onClose, onStatusChange }: Props) {
     setReloadKey((k) => k + 1);
   }, []);
 
+  useEffect(() => {
+    onStatusChange?.(error ? "error" : loading ? "loading" : "ready");
+  }, [error, loading, onStatusChange]);
+
+
   const download = useCallback(async () => {
     try {
       const src = resolvedUrl || (doc.filename ? await fetchPdfBlobUrl(doc.filename) : "");
