@@ -217,9 +217,10 @@ const Index = () => {
             </div>
           )}
 
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-6">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-6 lg:flex-1 lg:min-h-0">
             {/* LEFT */}
-            <section className={`${pdfOpen ? "hidden lg:block" : ""} lg:col-span-7 space-y-4`}>
+            <section className={`${pdfOpen ? "hidden lg:block" : ""} lg:col-span-7 space-y-4 lg:overflow-y-auto lg:min-h-0 lg:pr-1 lg:pb-2`}>
+
               <div className="flex items-baseline justify-between">
                 <h2 className="text-sm font-medium uppercase tracking-wider text-muted-foreground">
                   Results for "{query}"
