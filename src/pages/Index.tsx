@@ -261,7 +261,7 @@ const Index = () => {
             </section>
 
             {/* RIGHT — tabbed so Q&A is always one click away, no scrolling */}
-            <aside className={`${!pdfOpen && activeDoc ? "hidden lg:flex" : "flex"} lg:col-span-5 flex-col h-[70dvh] min-h-[360px] lg:h-full lg:min-h-0`}>
+            <aside className={`${pdfOpen ? "flex" : "hidden lg:flex"} lg:col-span-5 flex-col h-full min-h-0`}>
               <Tabs
                 value={rightTab}
                 onValueChange={(v) => setRightTab(v as "preview" | "qa")}
