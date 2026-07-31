@@ -202,8 +202,8 @@ const Index = () => {
       {!showResults && <Hero onSearch={runSearch} />}
 
       {showResults && (
-        <main className="container py-4 lg:py-6 lg:h-[calc(100dvh-4rem)] lg:flex lg:flex-col lg:overflow-hidden">
-          <div className="mb-4 shrink-0">
+        <main className="container py-3 lg:py-6 h-[calc(100dvh-4rem)] flex flex-col overflow-hidden">
+          <div className="mb-3 lg:mb-4 shrink-0">
             <SearchBar initial={query} onSubmit={runSearch} size="compact" />
           </div>
 
