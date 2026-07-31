@@ -88,7 +88,7 @@ export function Header({ model, onModelChange, onOpenHistory, onOpenLibrary, onU
           </Button>
 
           <Select value={model} onValueChange={onModelChange}>
-            <SelectTrigger className="hidden md:flex w-[160px] h-9 rounded-full border-border bg-card/60">>
+            <SelectTrigger className="hidden md:flex w-[160px] h-9 rounded-full border-border bg-card/60">
               <span className="text-xs text-muted-foreground mr-1">Model:</span>
               <SelectValue />
             </SelectTrigger>
