@@ -313,9 +313,12 @@ const Index = () => {
         </main>
       )}
 
-      <footer className="container py-8 text-center text-xs text-muted-foreground">
-        ResearchMate · {new Date().getFullYear()}
-      </footer>
+      {!showResults && (
+        <footer className="container py-8 text-center text-xs text-muted-foreground">
+          ResearchMate · {new Date().getFullYear()}
+        </footer>
+      )}
+
     </div>
   );
 };
