@@ -48,7 +48,7 @@ export function Header({ model, onModelChange, onOpenHistory, onOpenLibrary, onU
           aria-label="ResearchMate home"
         >
           <span className="grid place-items-center w-9 h-9 rounded-xl bg-background overflow-hidden shadow-md group-hover:shadow-glow smooth">
-            <img src={logoUrl} alt="ResearchMate" className="w-full h-full object-contain" />
+            <img src={logoUrl} alt="ResearchMate" width={36} height={36} decoding="async" fetchPriority="high" className="w-full h-full object-contain" />
           </span>
           <span className="font-semibold text-lg tracking-tight">ResearchMate</span>
         </button>
@@ -88,7 +88,7 @@ export function Header({ model, onModelChange, onOpenHistory, onOpenLibrary, onU
           </Button>
 
           <Select value={model} onValueChange={onModelChange}>
-            <SelectTrigger className="w-[160px] h-9 rounded-full border-border bg-card/60">
+            <SelectTrigger className="hidden md:flex w-[160px] h-9 rounded-full border-border bg-card/60">
               <span className="text-xs text-muted-foreground mr-1">Model:</span>
               <SelectValue />
             </SelectTrigger>
