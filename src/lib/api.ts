@@ -211,16 +211,34 @@ function mapResearch(query: string, r: ResearchResponse): SearchResult {
   };
 }
 
-/** Fetch a PDF from the backend through the authed proxy and return a blob URL. */
-export async function fetchPdfBlobUrl(filename: string): Promise<string> {
+/**
+ * Fetch a PDF from the backend through the authed proxy and return a blob URL.
+ * Uploaded PDFs are stored on the backend as `{document_id}_{filename}`, while
+ * generated research PDFs use the bare filename — try both.
+ */
+export async function fetchPdfBlobUrl(filename: string, documentId?: string): Promise<string> {
   if (!BASE_URL) throw new Error("Backend not configured");
   const headers = await backendHeaders("none");
-  const res = await fetch(`${BASE_URL}/download-pdf?filename=${encodeURIComponent(filename)}`, {
-    headers,
-  });
-  if (!res.ok) throw new Error(`Download ${res.status}: ${await res.text()}`);
-  const blob = await res.blob();
-  return URL.createObjectURL(blob);
+  const candidates = Array.from(
+    new Set(
+      [
+        documentId && !filename.startsWith(`${documentId}_`) ? `${documentId}_${filename}` : null,
+        filename,
+      ].filter(Boolean) as string[],
+    ),
+  );
+  const errors: string[] = [];
+  for (const name of candidates) {
+    const res = await fetch(`${BASE_URL}/download-pdf?filename=${encodeURIComponent(name)}`, {
+      headers,
+    });
+    if (res.ok) {
+      const blob = await res.blob();
+      return URL.createObjectURL(blob);
+    }
+    errors.push(`${res.status} for ${name}`);
+  }
+  throw new Error(`Download failed (${errors.join(", ")})`);
 }
 
 export async function searchDocuments(query: string): Promise<SearchResult[]> {
