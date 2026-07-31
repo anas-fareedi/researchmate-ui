@@ -61,4 +61,4 @@ export const ResultCard = memo(function ResultCard({ result, onOpen, active }: P
       </div>
     </article>
   );
-}
+});
