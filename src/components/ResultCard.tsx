@@ -1,4 +1,5 @@
 import { ArrowRight, FileText } from "lucide-react";
+import { memo } from "react";
 import { Badge } from "@/components/ui/badge";
 import type { SearchResult } from "@/lib/api";
 
@@ -8,7 +9,7 @@ type Props = {
   active?: boolean;
 };
 
-export function ResultCard({ result, onOpen, active }: Props) {
+export const ResultCard = memo(function ResultCard({ result, onOpen, active }: Props) {
   return (
     <article
       className={`group rounded-2xl border bg-card card-shadow p-5 sm:p-6 smooth cursor-pointer ${
