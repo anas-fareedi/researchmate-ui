@@ -202,10 +202,11 @@ const Index = () => {
       {!showResults && <Hero onSearch={runSearch} />}
 
       {showResults && (
-        <main className="container py-6 lg:py-8">
-          <div className="mb-6">
+        <main className="container py-4 lg:py-6 lg:h-[calc(100dvh-4rem)] lg:flex lg:flex-col lg:overflow-hidden">
+          <div className="mb-4 shrink-0">
             <SearchBar initial={query} onSubmit={runSearch} size="compact" />
           </div>
+
 
           {/* Mobile back button when PDF is open */}
           {pdfOpen && activeDoc && (
@@ -216,9 +217,10 @@ const Index = () => {
             </div>
           )}
 
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-6">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-6 lg:flex-1 lg:min-h-0">
             {/* LEFT */}
-            <section className={`${pdfOpen ? "hidden lg:block" : ""} lg:col-span-7 space-y-4`}>
+            <section className={`${pdfOpen ? "hidden lg:block" : ""} lg:col-span-7 space-y-4 lg:overflow-y-auto lg:min-h-0 lg:pr-1 lg:pb-2`}>
+
               <div className="flex items-baseline justify-between">
                 <h2 className="text-sm font-medium uppercase tracking-wider text-muted-foreground">
                   Results for "{query}"
@@ -259,7 +261,7 @@ const Index = () => {
             </section>
 
             {/* RIGHT — tabbed so Q&A is always one click away, no scrolling */}
-            <aside className={`${!pdfOpen && activeDoc ? "hidden lg:flex" : "flex"} lg:col-span-5 flex-col lg:sticky lg:top-24 lg:self-start h-[75dvh] min-h-[380px] max-h-[calc(100dvh-8rem)] lg:h-[calc(100dvh-7.5rem)] lg:min-h-[420px]`}>
+            <aside className={`${!pdfOpen && activeDoc ? "hidden lg:flex" : "flex"} lg:col-span-5 flex-col h-[70dvh] min-h-[360px] lg:h-full lg:min-h-0`}>
               <Tabs
                 value={rightTab}
                 onValueChange={(v) => setRightTab(v as "preview" | "qa")}
@@ -311,9 +313,12 @@ const Index = () => {
         </main>
       )}
 
-      <footer className="container py-8 text-center text-xs text-muted-foreground">
-        ResearchMate · {new Date().getFullYear()}
-      </footer>
+      {!showResults && (
+        <footer className="container py-8 text-center text-xs text-muted-foreground">
+          ResearchMate · {new Date().getFullYear()}
+        </footer>
+      )}
+
     </div>
   );
 };

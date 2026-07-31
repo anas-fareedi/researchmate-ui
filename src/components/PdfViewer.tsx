@@ -100,37 +100,47 @@ export function PdfViewer({ doc, onClose, onStatusChange }: Props) {
     setRenderProgress(0);
 
     (async () => {
-      // Prefer fetching through the authed backend proxy by filename — this avoids
-      // cross-origin/CORS issues that break direct Supabase-hosted URLs in some browsers.
-      try {
-        if (doc.filename) {
-          try {
-            objectUrl = await fetchPdfBlobUrl(doc.filename);
-            if (!cancelled) {
-              setFetchProgress(1);
-              setResolvedUrl(objectUrl);
-            }
+      // 1) Direct storage URL (uploaded PDFs) — fetch as blob to dodge iframe/CORS quirks.
+      // 2) Fall back to the authed backend proxy by filename (generated PDFs).
+      const errors: string[] = [];
+      if (doc.pdfUrl) {
+        try {
+          const res = await fetch(doc.pdfUrl);
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          const blob = await res.blob();
+          objectUrl = URL.createObjectURL(blob);
+          if (!cancelled) {
+            setFetchProgress(1);
+            setResolvedUrl(objectUrl);
+          }
+          return;
+        } catch (err) {
+          errors.push((err as Error).message);
+          // Last resort: let pdf.js try the URL directly if there's no filename fallback.
+          if (!doc.filename) {
+            if (!cancelled) setResolvedUrl(doc.pdfUrl);
             return;
-          } catch (err) {
-            // fall through to direct URL if available
-            if (!doc.pdfUrl) throw err;
           }
         }
-        if (doc.pdfUrl) {
-          if (!cancelled) setResolvedUrl(doc.pdfUrl);
+      }
+      if (doc.filename) {
+        try {
+          objectUrl = await fetchPdfBlobUrl(doc.filename);
+          if (!cancelled) {
+            setFetchProgress(1);
+            setResolvedUrl(objectUrl);
+          }
           return;
-        }
-        if (!cancelled) {
-          setError("No PDF file available for this document.");
-          setLoading(false);
-        }
-      } catch (e) {
-        if (!cancelled) {
-          setError((e as Error).message || "Failed to load PDF");
-          setLoading(false);
+        } catch (err) {
+          errors.push((err as Error).message);
         }
       }
+      if (!cancelled) {
+        setError(errors.join(" · ") || "No PDF file available for this document.");
+        setLoading(false);
+      }
     })();
+
 
 
     return () => {
