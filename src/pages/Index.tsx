@@ -203,9 +203,10 @@ const Index = () => {
 
       {showResults && (
         <main className="container py-4 lg:py-6 lg:h-[calc(100dvh-4rem)] lg:flex lg:flex-col lg:overflow-hidden">
-          <div className="mb-6">
+          <div className="mb-4 shrink-0">
             <SearchBar initial={query} onSubmit={runSearch} size="compact" />
           </div>
+
 
           {/* Mobile back button when PDF is open */}
           {pdfOpen && activeDoc && (
