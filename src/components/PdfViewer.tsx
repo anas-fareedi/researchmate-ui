@@ -125,7 +125,7 @@ export function PdfViewer({ doc, onClose, onStatusChange }: Props) {
       }
       if (doc.filename) {
         try {
-          objectUrl = await fetchPdfBlobUrl(doc.filename);
+          objectUrl = await fetchPdfBlobUrl(doc.filename, doc.id);
           if (!cancelled) {
             setFetchProgress(1);
             setResolvedUrl(objectUrl);
