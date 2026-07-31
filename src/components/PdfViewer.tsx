@@ -190,7 +190,7 @@ export function PdfViewer({ doc, onClose, onStatusChange }: Props) {
 
   const download = useCallback(async () => {
     try {
-      const src = resolvedUrl || (doc.filename ? await fetchPdfBlobUrl(doc.filename) : "");
+      const src = resolvedUrl || (doc.filename ? await fetchPdfBlobUrl(doc.filename, doc.id) : "");
       if (!src) {
         toast.error("Download unavailable", { description: "No PDF source could be resolved." });
         return;
