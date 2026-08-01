@@ -149,8 +149,91 @@
     color: transparent;
   }
 
+  /* Animated gradient text — reads as "live" AI output */
+  .text-gradient-anim {
+    background: linear-gradient(
+      100deg,
+      hsl(var(--primary)) 0%,
+      hsl(var(--primary-glow)) 35%,
+      hsl(190 90% 60%) 55%,
+      hsl(var(--primary)) 80%
+    );
+    background-size: 250% 100%;
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    animation: gradient-pan 6s linear infinite;
+  }
+
   .smooth {
     transition: var(--transition-smooth);
+  }
+
+  /* Frosted agent surface */
+  .glass {
+    background: hsl(var(--card) / 0.72);
+    backdrop-filter: blur(14px) saturate(140%);
+    -webkit-backdrop-filter: blur(14px) saturate(140%);
+  }
+
+  /* Soft drifting aurora blobs behind the hero */
+  .aurora {
+    position: absolute;
+    border-radius: 9999px;
+    filter: blur(72px);
+    opacity: 0.55;
+    will-change: transform;
+    pointer-events: none;
+  }
+
+  /* Conic "scanning" border used on active/thinking surfaces */
+  .beam-border {
+    position: relative;
+  }
+  .beam-border::before {
+    content: "";
+    position: absolute;
+    inset: -1px;
+    border-radius: inherit;
+    padding: 1px;
+    background: conic-gradient(
+      from var(--beam-angle, 0deg),
+      transparent 0deg,
+      hsl(var(--primary) / 0.9) 40deg,
+      hsl(var(--primary-glow) / 0.6) 80deg,
+      transparent 140deg,
+      transparent 360deg
+    );
+    -webkit-mask:
+      linear-gradient(#000 0 0) content-box,
+      linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor;
+    mask-composite: exclude;
+    animation: beam-spin 3.2s linear infinite;
+    pointer-events: none;
+  }
+
+  /* Live status dot with an expanding halo */
+  .status-dot {
+    position: relative;
+  }
+  .status-dot::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: 9999px;
+    background: currentColor;
+    animation: ping-soft 2s cubic-bezier(0, 0, 0.2, 1) infinite;
+  }
+
+  .hover-lift {
+    transition:
+      transform 0.25s cubic-bezier(0.4, 0, 0.2, 1),
+      box-shadow 0.25s cubic-bezier(0.4, 0, 0.2, 1),
+      border-color 0.25s ease;
+  }
+  .hover-lift:hover {
+    transform: translateY(-2px);
   }
 
   /* markdown */
@@ -163,4 +246,47 @@
   .prose-chat a { @apply text-primary underline underline-offset-2; }
   .prose-chat h1, .prose-chat h2, .prose-chat h3 { @apply font-semibold mt-3 mb-1; }
   .prose-chat strong { @apply font-semibold text-foreground; }
+}
+
+@property --beam-angle {
+  syntax: "<angle>";
+  initial-value: 0deg;
+  inherits: false;
+}
+
+@keyframes beam-spin {
+  to { --beam-angle: 360deg; }
+}
+
+@keyframes gradient-pan {
+  0% { background-position: 0% 50%; }
+  100% { background-position: 250% 50%; }
+}
+
+@keyframes ping-soft {
+  0% { transform: scale(1); opacity: 0.6; }
+  70%, 100% { transform: scale(2.4); opacity: 0; }
+}
+
+@keyframes drift {
+  0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
+  33% { transform: translate3d(4%, -6%, 0) scale(1.08); }
+  66% { transform: translate3d(-5%, 4%, 0) scale(0.95); }
+}
+
+/* Respect users who prefer less motion — kill ambient loops, keep entrances short */
+@media (prefers-reduced-motion: reduce) {
+  .aurora,
+  .text-gradient-anim,
+  .beam-border::before,
+  .status-dot::after {
+    animation: none !important;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }

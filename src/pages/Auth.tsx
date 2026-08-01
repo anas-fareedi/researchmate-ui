@@ -71,16 +71,32 @@ export default function Auth() {
   };
 
   return (
-    <div className="min-h-screen grid-bg grid place-items-center px-4">
-      <div className="w-full max-w-md">
-        <Link to="/" className="flex items-center justify-center gap-2.5 mb-8">
+    <div className="min-h-screen grid-bg grid place-items-center px-4 relative overflow-hidden">
+      <div aria-hidden className="absolute inset-0 pointer-events-none">
+        <div
+          className="aurora animate-drift w-[34rem] h-[34rem] -top-32 -left-24"
+          style={{ background: "hsl(var(--primary) / 0.3)" }}
+        />
+        <div
+          className="aurora animate-drift w-[28rem] h-[28rem] -bottom-24 -right-16"
+          style={{ background: "hsl(var(--primary-glow) / 0.26)", animationDelay: "-8s" }}
+        />
+      </div>
+
+      <div className="w-full max-w-md relative animate-fade-up">
+        <Link to="/" className="flex items-center justify-center gap-2.5 mb-3">
           <span className="grid place-items-center w-10 h-10 rounded-xl bg-background overflow-hidden shadow-md">
             <img src={logoUrl} alt="ResearchMate" className="w-full h-full object-contain" />
           </span>
           <span className="font-semibold text-xl tracking-tight">ResearchMate</span>
         </Link>
+        <p className="text-center text-sm text-muted-foreground mb-7 flex items-center justify-center gap-2">
+          <span className="status-dot w-1.5 h-1.5 rounded-full bg-[hsl(var(--success))] text-[hsl(var(--success))]" />
+          Your research agent is standing by
+        </p>
 
-        <div className="rounded-2xl border border-border bg-card p-6 shadow-lg">
+        <div className="rounded-2xl border border-border glass p-6 shadow-lg">
+
           <Tabs defaultValue="signin">
             <TabsList className="grid grid-cols-2 w-full mb-6">
               <TabsTrigger value="signin">Sign in</TabsTrigger>
