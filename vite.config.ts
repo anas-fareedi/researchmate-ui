@@ -27,10 +27,9 @@ export default defineConfig(({ mode }) => ({
       output: {
         manualChunks(id) {
           if (!id.includes("node_modules")) return;
+          // Only split libraries that are already loaded lazily and have no
+          // shared-init ordering hazards with React.
           if (id.includes("pdfjs-dist") || id.includes("react-pdf")) return "pdf";
-          if (id.includes("@supabase")) return "supabase";
-          if (id.includes("@radix-ui")) return "radix";
-          if (id.includes("react-router") || id.includes("react-dom") || id.includes("/react/")) return "react";
         },
       },
     },
