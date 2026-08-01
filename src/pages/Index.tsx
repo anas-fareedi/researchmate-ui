@@ -233,16 +233,29 @@ const Index = () => {
               </div>
 
               {loading && (
-                <div className="rounded-2xl border border-border bg-card p-10 grid place-items-center text-muted-foreground">
-                  <Loader2 className="w-6 h-6 animate-spin" />
+                <div className="rounded-2xl border border-primary/30 bg-card p-8 beam-border">
+                  <div className="flex items-center gap-3">
+                    <Loader2 className="w-5 h-5 animate-spin text-primary" />
+                    <div className="text-sm font-medium">Agent is researching…</div>
+                  </div>
+                  <div className="mt-5 space-y-2.5">
+                    {[100, 88, 72].map((w, i) => (
+                      <div
+                        key={w}
+                        className="h-3 rounded-full bg-muted animate-pulse"
+                        style={{ width: `${w}%`, animationDelay: `${i * 180}ms` }}
+                      />
+                    ))}
+                  </div>
                 </div>
               )}
 
               {!loading &&
-                results.map((r) => (
+                results.map((r, i) => (
                   <ResultCard
                     key={r.id}
                     result={r}
+                    index={i}
                     active={activeDoc?.id === r.id}
                     onOpen={() => {
                       setActiveDoc(r);
