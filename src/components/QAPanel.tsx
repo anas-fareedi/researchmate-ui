@@ -53,13 +53,35 @@ export function QAPanel({ doc, messages, loading, preparing, onAsk }: Props) {
     }
   };
 
+  const thinking = !!loading;
+
   return (
-    <div className="rounded-2xl border border-border bg-card card-shadow flex flex-col h-full overflow-hidden">
-      <div className="px-5 py-3 border-b border-border flex items-center gap-2 shrink-0">
-        <span className="w-2 h-2 rounded-full bg-primary" />
-        <h3 className="font-semibold text-sm">Document Q&amp;A</h3>
+    <div
+      className={`relative rounded-2xl border border-border bg-card card-shadow flex flex-col h-full overflow-hidden ${
+        thinking ? "beam-border" : ""
+      }`}
+    >
+      <div className="px-4 py-3 border-b border-border flex items-center gap-2.5 shrink-0 bg-gradient-to-r from-primary/[0.06] to-transparent">
+        <span className="relative grid place-items-center w-7 h-7 rounded-lg bg-gradient-to-br from-primary to-primary-glow text-primary-foreground shrink-0">
+          <Brain className="w-4 h-4" />
+        </span>
+        <div className="min-w-0">
+          <h3 className="font-semibold text-sm leading-tight">Research Agent</h3>
+          <p className="text-[11px] text-muted-foreground flex items-center gap-1.5 leading-tight">
+            <span
+              className={`status-dot w-1.5 h-1.5 rounded-full ${
+                thinking
+                  ? "bg-primary text-primary"
+                  : preparing
+                    ? "bg-amber-500 text-amber-500"
+                    : "bg-[hsl(var(--success))] text-[hsl(var(--success))]"
+              }`}
+            />
+            {thinking ? "Reasoning over the document" : preparing ? "Indexing document" : doc ? "Ready" : "Idle"}
+          </p>
+        </div>
         {doc && (
-          <span className="ml-auto text-xs text-muted-foreground truncate max-w-[55%]">
+          <span className="ml-auto text-[11px] text-muted-foreground truncate max-w-[45%]">
             {doc.title}
           </span>
         )}
@@ -75,7 +97,7 @@ export function QAPanel({ doc, messages, loading, preparing, onAsk }: Props) {
       <div ref={scrollRef} className="flex-1 min-h-0 overflow-y-auto px-5 py-4 space-y-4">
 
         {!doc && (
-          <EmptyState text="Open a result on the left to start asking questions about it." />
+          <EmptyState text="Open a result on the left and the agent will answer questions straight from its contents." />
         )}
         {doc && messages.length === 0 && !loading && (
           <EmptyState text="Ask a question about this document to get deeper insights." />
@@ -92,15 +114,26 @@ export function QAPanel({ doc, messages, loading, preparing, onAsk }: Props) {
         ))}
 
         {loading && (
-          <div className="flex items-center gap-2 text-sm text-muted-foreground">
-            <Loader2 className="w-4 h-4 animate-spin" />
-            Thinking…
+          <div className="flex items-center gap-2.5 animate-fade-in">
+            <span className="grid place-items-center w-6 h-6 rounded-lg bg-accent text-accent-foreground shrink-0">
+              <Brain className="w-3.5 h-3.5" />
+            </span>
+            <span className="inline-flex items-center gap-2 rounded-2xl rounded-bl-md bg-muted px-3 py-2">
+              {[0, 1, 2].map((i) => (
+                <span
+                  key={i}
+                  className="w-1.5 h-1.5 rounded-full bg-primary animate-bounce-dot"
+                  style={{ animationDelay: `${i * 160}ms` }}
+                />
+              ))}
+              <span className="text-xs text-muted-foreground">Thinking</span>
+            </span>
           </div>
         )}
       </div>
 
       <form onSubmit={submit} className="p-3 border-t border-border bg-background/40 shrink-0">
-        <div className="flex items-center gap-2 rounded-xl border border-border bg-background pl-3 pr-1.5 py-1 focus-within:border-primary/60 smooth">
+        <div className="flex items-center gap-2 rounded-xl border border-border bg-background pl-3 pr-1.5 py-1 focus-within:border-primary/60 focus-within:shadow-[0_0_0_3px_hsl(var(--primary)/0.12)] smooth">
           <input
             value={value}
             onChange={(e) => setValue(e.target.value)}
@@ -109,7 +142,7 @@ export function QAPanel({ doc, messages, loading, preparing, onAsk }: Props) {
                 ? "Open a document first"
                 : preparing
                   ? "Processing document…"
-                  : "Ask a question about this report…"
+                  : "Ask the agent about this report…"
             }
             disabled={!doc || loading || preparing}
             className="flex-1 bg-transparent outline-none text-sm py-2 disabled:opacity-50"
@@ -118,7 +151,7 @@ export function QAPanel({ doc, messages, loading, preparing, onAsk }: Props) {
             type="submit"
             size="icon"
             disabled={!doc || loading || preparing || !value.trim()}
-            className="rounded-lg bg-gradient-to-r from-primary to-primary-glow text-primary-foreground"
+            className="rounded-lg bg-gradient-to-r from-primary to-primary-glow text-primary-foreground hover:shadow-[0_0_20px_-4px_hsl(var(--primary)/0.8)] smooth"
             aria-label="Send"
           >
             <Send className="w-4 h-4" />
