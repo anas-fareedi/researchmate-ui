@@ -98,25 +98,32 @@ export function QAPanel({
       )}
 
       <div ref={scrollRef} className="flex-1 min-h-0 overflow-y-auto px-5 py-4 space-y-4">
+        {steps.length > 0 && <AgentTimeline steps={steps} runLabel={runLabel} />}
 
         {!doc && (
           <EmptyState text="Open a result on the left and the agent will answer questions straight from its contents." />
         )}
-        {doc && messages.length === 0 && !loading && (
+        {doc && messages.length === 0 && !loading && !streaming && (
           <EmptyState text="Ask a question about this document to get deeper insights." />
         )}
 
         {messages.map((m) => (
-          <MessageBubble
-            key={m.id}
-            m={m}
-            animate={m.role === "assistant" && !seenIdsRef.current.has(m.id)}
-            onDone={() => markSeen(m.id)}
-            onTick={() => scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight })}
-          />
+          <MessageBubble key={m.id} m={m} />
         ))}
 
-        {loading && (
+        {streaming && (
+          <MessageBubble
+            m={{
+              id: "streaming",
+              role: "assistant",
+              content: streamingText ?? "",
+              createdAt: "",
+            }}
+            cursor
+          />
+        )}
+
+        {loading && !streaming && (
           <div className="flex items-center gap-2.5 animate-fade-in">
             <span className="grid place-items-center w-6 h-6 rounded-lg bg-accent text-accent-foreground shrink-0">
               <Brain className="w-3.5 h-3.5" />
@@ -138,6 +145,7 @@ export function QAPanel({
       <form onSubmit={submit} className="p-3 border-t border-border bg-background/40 shrink-0">
         <div className="flex items-center gap-2 rounded-xl border border-border bg-background pl-3 pr-1.5 py-1 focus-within:border-primary/60 focus-within:shadow-[0_0_0_3px_hsl(var(--primary)/0.12)] smooth">
           <input
+            ref={inputRef}
             value={value}
             onChange={(e) => setValue(e.target.value)}
             placeholder={
@@ -150,17 +158,31 @@ export function QAPanel({
             disabled={!doc || loading || preparing}
             className="flex-1 bg-transparent outline-none text-sm py-2 disabled:opacity-50"
           />
-          <Button
-            type="submit"
-            size="icon"
-            disabled={!doc || loading || preparing || !value.trim()}
-            className="rounded-lg bg-gradient-to-r from-primary to-primary-glow text-primary-foreground hover:shadow-[0_0_20px_-4px_hsl(var(--primary)/0.8)] smooth"
-            aria-label="Send"
-          >
-            <Send className="w-4 h-4" />
-          </Button>
+          {loading && onStop ? (
+            <Button
+              type="button"
+              size="icon"
+              variant="secondary"
+              onClick={onStop}
+              className="rounded-lg"
+              aria-label="Stop generating"
+            >
+              <Square className="w-3.5 h-3.5" />
+            </Button>
+          ) : (
+            <Button
+              type="submit"
+              size="icon"
+              disabled={!doc || loading || preparing || !value.trim()}
+              className="rounded-lg bg-gradient-to-r from-primary to-primary-glow text-primary-foreground hover:shadow-[0_0_20px_-4px_hsl(var(--primary)/0.8)] smooth"
+              aria-label="Send"
+            >
+              <Send className="w-4 h-4" />
+            </Button>
+          )}
         </div>
       </form>
+
 
     </div>
   );
