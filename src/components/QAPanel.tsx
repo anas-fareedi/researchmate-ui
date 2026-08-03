@@ -1,8 +1,10 @@
-import { Brain, Loader2, Send } from "lucide-react";
+import { Brain, Loader2, Send, Square } from "lucide-react";
 import { FormEvent, useEffect, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { ChatMessage, SearchResult } from "@/lib/api";
+import { AgentTimeline } from "@/components/AgentTimeline";
+import type { AgentStep } from "@/hooks/use-agent-activity";
 import { Button } from "@/components/ui/button";
 
 type Props = {
@@ -11,49 +13,50 @@ type Props = {
   loading?: boolean;
   /** Document is still being prepared (downloaded/parsed) — Q&A not ready yet. */
   preparing?: boolean;
+  /** Partial assistant text currently streaming in (null when idle). */
+  streamingText?: string | null;
+  /** Live agent activity steps for the timeline. */
+  steps?: AgentStep[];
+  runLabel?: string | null;
+  onStop?: () => void;
   onAsk: (q: string) => void;
 };
 
-export function QAPanel({ doc, messages, loading, preparing, onAsk }: Props) {
+export function QAPanel({
+  doc,
+  messages,
+  loading,
+  preparing,
+  streamingText,
+  steps = [],
+  runLabel,
+  onStop,
+  onAsk,
+}: Props) {
   const [value, setValue] = useState("");
   const scrollRef = useRef<HTMLDivElement>(null);
-
-  // Track which assistant messages have finished (or should skip) typing.
-  // Any message present on first render or on doc change is considered "already seen".
-  const seenIdsRef = useRef<Set<string>>(new Set());
-  const [, force] = useState(0);
-  const currentDocId = doc?.id ?? null;
-  const prevDocIdRef = useRef<string | null>(null);
-
-  useEffect(() => {
-    if (prevDocIdRef.current !== currentDocId) {
-      // On doc switch, mark all existing messages as seen (no replay animation).
-      seenIdsRef.current = new Set(messages.map((m) => m.id));
-      prevDocIdRef.current = currentDocId;
-      force((n) => n + 1);
-    }
-  }, [currentDocId, messages]);
+  const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
-  }, [messages, loading]);
+  }, [messages, loading, streamingText]);
+
+  // Keep the composer ready for the next question.
+  useEffect(() => {
+    if (doc && !preparing && !loading) inputRef.current?.focus();
+  }, [doc, preparing, loading]);
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
     const q = value.trim();
-    if (!q || !doc) return;
+    if (!q || !doc || loading || preparing) return;
     onAsk(q);
     setValue("");
   };
 
-  const markSeen = (id: string) => {
-    if (!seenIdsRef.current.has(id)) {
-      seenIdsRef.current.add(id);
-      force((n) => n + 1);
-    }
-  };
-
   const thinking = !!loading;
+  const streaming = streamingText !== null && streamingText !== undefined;
+
 
   return (
     <div
@@ -95,25 +98,32 @@ export function QAPanel({ doc, messages, loading, preparing, onAsk }: Props) {
       )}
 
       <div ref={scrollRef} className="flex-1 min-h-0 overflow-y-auto px-5 py-4 space-y-4">
+        {steps.length > 0 && <AgentTimeline steps={steps} runLabel={runLabel} />}
 
         {!doc && (
           <EmptyState text="Open a result on the left and the agent will answer questions straight from its contents." />
         )}
-        {doc && messages.length === 0 && !loading && (
+        {doc && messages.length === 0 && !loading && !streaming && (
           <EmptyState text="Ask a question about this document to get deeper insights." />
         )}
 
         {messages.map((m) => (
-          <MessageBubble
-            key={m.id}
-            m={m}
-            animate={m.role === "assistant" && !seenIdsRef.current.has(m.id)}
-            onDone={() => markSeen(m.id)}
-            onTick={() => scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight })}
-          />
+          <MessageBubble key={m.id} m={m} />
         ))}
 
-        {loading && (
+        {streaming && (
+          <MessageBubble
+            m={{
+              id: "streaming",
+              role: "assistant",
+              content: streamingText ?? "",
+              createdAt: "",
+            }}
+            cursor
+          />
+        )}
+
+        {loading && !streaming && (
           <div className="flex items-center gap-2.5 animate-fade-in">
             <span className="grid place-items-center w-6 h-6 rounded-lg bg-accent text-accent-foreground shrink-0">
               <Brain className="w-3.5 h-3.5" />
@@ -135,6 +145,7 @@ export function QAPanel({ doc, messages, loading, preparing, onAsk }: Props) {
       <form onSubmit={submit} className="p-3 border-t border-border bg-background/40 shrink-0">
         <div className="flex items-center gap-2 rounded-xl border border-border bg-background pl-3 pr-1.5 py-1 focus-within:border-primary/60 focus-within:shadow-[0_0_0_3px_hsl(var(--primary)/0.12)] smooth">
           <input
+            ref={inputRef}
             value={value}
             onChange={(e) => setValue(e.target.value)}
             placeholder={
@@ -147,36 +158,38 @@ export function QAPanel({ doc, messages, loading, preparing, onAsk }: Props) {
             disabled={!doc || loading || preparing}
             className="flex-1 bg-transparent outline-none text-sm py-2 disabled:opacity-50"
           />
-          <Button
-            type="submit"
-            size="icon"
-            disabled={!doc || loading || preparing || !value.trim()}
-            className="rounded-lg bg-gradient-to-r from-primary to-primary-glow text-primary-foreground hover:shadow-[0_0_20px_-4px_hsl(var(--primary)/0.8)] smooth"
-            aria-label="Send"
-          >
-            <Send className="w-4 h-4" />
-          </Button>
+          {loading && onStop ? (
+            <Button
+              type="button"
+              size="icon"
+              variant="secondary"
+              onClick={onStop}
+              className="rounded-lg"
+              aria-label="Stop generating"
+            >
+              <Square className="w-3.5 h-3.5" />
+            </Button>
+          ) : (
+            <Button
+              type="submit"
+              size="icon"
+              disabled={!doc || loading || preparing || !value.trim()}
+              className="rounded-lg bg-gradient-to-r from-primary to-primary-glow text-primary-foreground hover:shadow-[0_0_20px_-4px_hsl(var(--primary)/0.8)] smooth"
+              aria-label="Send"
+            >
+              <Send className="w-4 h-4" />
+            </Button>
+          )}
         </div>
       </form>
+
 
     </div>
   );
 }
 
-function MessageBubble({
-  m,
-  animate,
-  onDone,
-  onTick,
-}: {
-  m: ChatMessage;
-  animate: boolean;
-  onDone: () => void;
-  onTick: () => void;
-}) {
+function MessageBubble({ m, cursor }: { m: ChatMessage; cursor?: boolean }) {
   const isUser = m.role === "user";
-  const displayed = useTypewriter(m.content, animate, { onDone, onTick });
-  const showCursor = animate && displayed.length < m.content.length;
 
   return (
     <div className={`flex gap-2.5 ${isUser ? "justify-end" : "justify-start"} animate-fade-up`}>
@@ -196,8 +209,8 @@ function MessageBubble({
           <p className="whitespace-pre-wrap">{m.content}</p>
         ) : (
           <>
-            <ReactMarkdown remarkPlugins={[remarkGfm]}>{displayed || "\u200B"}</ReactMarkdown>
-            {showCursor && (
+            <ReactMarkdown remarkPlugins={[remarkGfm]}>{m.content || "\u200B"}</ReactMarkdown>
+            {cursor && (
               <span className="inline-block w-1.5 h-4 -mb-0.5 ml-0.5 bg-primary/70 animate-pulse rounded-sm align-middle" />
             )}
           </>
@@ -207,48 +220,6 @@ function MessageBubble({
   );
 }
 
-/** Word-by-word reveal for assistant messages. Skips animation when `enabled` is false. */
-function useTypewriter(
-  full: string,
-  enabled: boolean,
-  { onDone, onTick }: { onDone: () => void; onTick: () => void },
-) {
-  const [text, setText] = useState(enabled ? "" : full);
-  const doneRef = useRef(false);
-
-  useEffect(() => {
-    if (!enabled) {
-      setText(full);
-      return;
-    }
-    // Split into tokens keeping whitespace so markdown structure survives.
-    const tokens = full.match(/\s+|\S+/g) ?? [];
-    let i = 0;
-    setText("");
-    doneRef.current = false;
-
-    // Aim for ~20-25 tokens/second — feels like ChatGPT streaming.
-    const stepMs = Math.max(15, Math.min(45, 1200 / Math.max(20, tokens.length / 4)));
-
-    const timer = window.setInterval(() => {
-      i += 1;
-      setText(tokens.slice(0, i).join(""));
-      onTick();
-      if (i >= tokens.length) {
-        window.clearInterval(timer);
-        if (!doneRef.current) {
-          doneRef.current = true;
-          onDone();
-        }
-      }
-    }, stepMs);
-
-    return () => window.clearInterval(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [full, enabled]);
-
-  return text;
-}
 
 function EmptyState({ text }: { text: string }) {
   return (

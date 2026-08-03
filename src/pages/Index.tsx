@@ -1,5 +1,7 @@
 import { ArrowLeft, FileText, Loader2, MessagesSquare } from "lucide-react";
-import { lazy, Suspense, useCallback, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { AgentTimeline } from "@/components/AgentTimeline";
+import { useAgentActivity } from "@/hooks/use-agent-activity";
 import { Header, MODELS } from "@/components/Header";
 import { Hero } from "@/components/Hero";
 import { SearchBar } from "@/components/SearchBar";
@@ -10,7 +12,8 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { toast } from "sonner";
 
 import {
-  askQuestion,
+  askQuestionStream,
+  StreamAbortedError,
   newId,
   saveHistoryItem,
   searchDocuments,
@@ -45,6 +48,12 @@ const Index = () => {
   const [pdfOpen, setPdfOpen] = useState(false); // for mobile
   const [rightTab, setRightTab] = useState<"preview" | "qa">("preview");
   const [docStatus, setDocStatus] = useState<"loading" | "ready" | "error">("loading");
+  const [streamingText, setStreamingText] = useState<string | null>(null);
+  const activity = useAgentActivity();
+  const abortRef = useRef<AbortController | null>(null);
+
+  // Abort any in-flight answer when the page unmounts.
+  useEffect(() => () => abortRef.current?.abort(), []);
 
 
   const openDoc = useCallback((doc: SearchResult) => {
@@ -56,8 +65,32 @@ const Index = () => {
     setPdfOpen(true);
     setRightTab("preview");
     setDocStatus("loading");
+    setStreamingText(null);
+    activity.startRun("Preparing document", [
+      { id: "fetch", label: "Fetching PDF" },
+      { id: "extract", label: "Extracting PDF text" },
+      { id: "index", label: "Indexing for Q&A" },
+    ]);
+    activity.begin("fetch", doc.filename ?? doc.title);
     setLibraryRefresh((n) => n + 1);
-  }, []);
+  }, [activity]);
+
+  // Mirror PDF viewer readiness into the timeline.
+  const handleDocStatus = useCallback(
+    (status: "loading" | "ready" | "error") => {
+      setDocStatus(status);
+      if (status === "loading") {
+        activity.begin("fetch");
+      } else if (status === "ready") {
+        activity.complete("fetch");
+        activity.complete("extract");
+        activity.complete("index");
+      } else {
+        activity.fail("fetch", "Could not load the PDF");
+      }
+    },
+    [activity],
+  );
 
 
 
@@ -79,14 +112,29 @@ const Index = () => {
   );
 
   const runSearch = useCallback(async (q: string) => {
+    abortRef.current?.abort();
     setQuery(q);
     setLoading(true);
     setActiveDoc(null);
     setThreads({});
     setHistoryId(null);
     setPdfOpen(false);
+    setStreamingText(null);
+    activity.startRun("Researching", [
+      { id: "plan", label: "Understanding the query" },
+      { id: "research", label: "Researching sources" },
+      { id: "report", label: "Generating report PDF" },
+      { id: "save", label: "Saving to your library" },
+    ]);
+    activity.begin("plan", q);
     try {
+      activity.complete("plan");
+      activity.begin("research");
       const r = await searchDocuments(q);
+      activity.complete("research", `${r.length} finding${r.length === 1 ? "" : "s"}`);
+      activity.begin("report");
+      activity.complete("report");
+      activity.begin("save");
       setResults(r);
       const id = newId();
       setHistoryId(id);
@@ -99,17 +147,22 @@ const Index = () => {
       });
       setHistoryRefresh((n) => n + 1);
       setLibraryRefresh((n) => n + 1);
-
+      activity.complete("save");
     } catch (e) {
+      activity.finishRun(true, (e as Error).message);
       toast.error("Search failed", { description: (e as Error).message });
     } finally {
       setLoading(false);
     }
+  }, [activity]);
+
+  const stopAnswer = useCallback(() => {
+    abortRef.current?.abort();
   }, []);
 
   const handleAsk = useCallback(
     async (question: string) => {
-      if (!activeDoc) return;
+      if (!activeDoc || askingDocId) return;
       setRightTab("qa");
       const userMsg: ChatMessage = {
         id: newId(),
@@ -119,24 +172,70 @@ const Index = () => {
       };
       const prev = threads[activeDoc.id] ?? [];
       const nextThread = [...prev, userMsg];
-      const nextThreads = { ...threads, [activeDoc.id]: nextThread };
-      setThreads(nextThreads);
+      setThreads({ ...threads, [activeDoc.id]: nextThread });
       setAskingDocId(activeDoc.id);
-      try {
+      setStreamingText(null);
 
-        const answer = await askQuestion(activeDoc.id, question, nextThread);
+      activity.startRun("Answering", [
+        { id: "retrieve", label: "Retrieving document context" },
+        { id: "reason", label: "Reasoning over the PDF" },
+        { id: "answer", label: "Answering" },
+      ]);
+      activity.begin("retrieve", activeDoc.title);
+
+      abortRef.current?.abort();
+      const controller = new AbortController();
+      abortRef.current = controller;
+
+      let partial = "";
+      try {
+        activity.complete("retrieve");
+        activity.begin("reason");
+        const answer = await askQuestionStream(activeDoc.id, question, nextThread, {
+          signal: controller.signal,
+          onFirstToken: () => {
+            activity.complete("reason");
+            activity.begin("answer");
+          },
+          onToken: (_chunk, full) => {
+            partial = full;
+            setStreamingText(full);
+          },
+        });
+        activity.complete("answer");
         const finalThread = [...nextThread, answer];
         const finalThreads = { ...threads, [activeDoc.id]: finalThread };
         setThreads(finalThreads);
+        setStreamingText(null);
         await persist({ threads: finalThreads });
       } catch (e) {
-        toast.error("Couldn't get answer", { description: (e as Error).message });
+        setStreamingText(null);
+        const aborted = e instanceof StreamAbortedError || (e as Error).name === "AbortError";
+        activity.finishRun(true, aborted ? "Stopped by you" : (e as Error).message);
+        if (aborted) {
+          // Keep whatever was streamed so the user doesn't lose the partial answer.
+          if (partial.trim()) {
+            const stopped: ChatMessage = {
+              id: newId(),
+              role: "assistant",
+              content: `${partial.trim()}\n\n_(stopped)_`,
+              createdAt: new Date().toISOString(),
+            };
+            const finalThreads = { ...threads, [activeDoc.id]: [...nextThread, stopped] };
+            setThreads(finalThreads);
+            await persist({ threads: finalThreads });
+          }
+        } else {
+          toast.error("Couldn't get answer", { description: (e as Error).message });
+        }
       } finally {
+        if (abortRef.current === controller) abortRef.current = null;
         setAskingDocId(null);
       }
     },
-    [activeDoc, threads, persist],
+    [activeDoc, askingDocId, threads, persist, activity],
   );
+
 
   const restoreHistory = useCallback(async (item: HistoryItem) => {
     setLoading(true);
@@ -154,6 +253,9 @@ const Index = () => {
   }, []);
 
   const goHome = () => {
+    abortRef.current?.abort();
+    setStreamingText(null);
+    activity.reset();
     setQuery("");
     setResults([]);
     setActiveDoc(null);
@@ -238,6 +340,9 @@ const Index = () => {
                     <Loader2 className="w-5 h-5 animate-spin text-primary" />
                     <div className="text-sm font-medium">Agent is researching…</div>
                   </div>
+                  <div className="mt-4">
+                    <AgentTimeline steps={activity.steps} runLabel={activity.runLabel} />
+                  </div>
                   <div className="mt-5 space-y-2.5">
                     {[100, 88, 72].map((w, i) => (
                       <div
@@ -261,7 +366,14 @@ const Index = () => {
                       setActiveDoc(r);
                       setPdfOpen(true);
                       setDocStatus("loading");
+                      setStreamingText(null);
                       setRightTab("preview");
+                      activity.startRun("Preparing document", [
+                        { id: "fetch", label: "Fetching PDF" },
+                        { id: "extract", label: "Extracting PDF text" },
+                        { id: "index", label: "Indexing for Q&A" },
+                      ]);
+                      activity.begin("fetch", r.filename ?? r.title);
                     }}
                   />
                 ))}
@@ -300,7 +412,7 @@ const Index = () => {
                       <PdfViewer
                         doc={activeDoc}
                         onClose={() => { setActiveDoc(null); setPdfOpen(false); }}
-                        onStatusChange={setDocStatus}
+                        onStatusChange={handleDocStatus}
                       />
                     </Suspense>
                   ) : (
@@ -316,6 +428,10 @@ const Index = () => {
                     messages={activeMessages}
                     loading={activeDoc ? askingDocId === activeDoc.id : false}
                     preparing={!!activeDoc && docStatus === "loading"}
+                    streamingText={streamingText}
+                    steps={activity.steps}
+                    runLabel={activity.runLabel}
+                    onStop={stopAnswer}
                     onAsk={handleAsk}
                   />
                 </TabsContent>

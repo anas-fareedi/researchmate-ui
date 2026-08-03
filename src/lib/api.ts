@@ -621,3 +621,176 @@ export async function deleteHistoryItem(id: string): Promise<void> {
 }
 
 export const newId = uid;
+
+// ---------- STREAMING Q&A ----------
+
+export type StreamOptions = {
+  /** Called with each new chunk plus the full text so far. */
+  onToken?: (chunk: string, full: string) => void;
+  /** Called when the backend acknowledges and the first byte arrives. */
+  onFirstToken?: () => void;
+  signal?: AbortSignal;
+};
+
+export class StreamAbortedError extends Error {
+  constructor() {
+    super("Answer cancelled");
+    this.name = "StreamAbortedError";
+  }
+}
+
+/** Extract answer text out of one streamed JSON payload, whatever the shape. */
+function pickDelta(payload: unknown): string {
+  if (typeof payload === "string") return payload;
+  if (!payload || typeof payload !== "object") return "";
+  const o = payload as Record<string, any>;
+  return (
+    o.delta?.content ??
+    o.choices?.[0]?.delta?.content ??
+    o.choices?.[0]?.message?.content ??
+    o.token ??
+    o.text ??
+    o.chunk ??
+    o.content ??
+    o.answer ??
+    ""
+  );
+}
+
+/** Reveal already-complete text progressively so non-streaming backends still feel live. */
+async function simulateStream(text: string, opts?: StreamOptions): Promise<string> {
+  const tokens = text.match(/\s+|\S+/g) ?? [];
+  let full = "";
+  for (let i = 0; i < tokens.length; i++) {
+    if (opts?.signal?.aborted) throw new StreamAbortedError();
+    full += tokens[i];
+    if (i === 0) opts?.onFirstToken?.();
+    opts?.onToken?.(tokens[i], full);
+    // Batch tiny waits: ~40 tokens/sec, capped so long answers don't crawl.
+    await sleep(tokens.length > 400 ? 4 : 18);
+  }
+  if (!tokens.length) opts?.onToken?.("", "");
+  return full;
+}
+
+/**
+ * Ask a question and stream the answer.
+ * Handles SSE (`data:` frames), NDJSON, raw chunked text, and plain JSON
+ * responses — falling back to a simulated reveal when the backend answers in
+ * one shot, so the UI always shows partial tokens in real time.
+ */
+export async function askQuestionStream(
+  docId: string,
+  question: string,
+  _history: ChatMessage[],
+  opts?: StreamOptions,
+): Promise<ChatMessage> {
+  const parsed = questionSchema.safeParse(question);
+  if (!parsed.success) throw new Error(parsed.error.issues[0].message);
+  const q = parsed.data;
+
+  const finish = (content: string): ChatMessage => ({
+    id: uid(),
+    role: "assistant",
+    content: content.trim() || "(empty response)",
+    createdAt: new Date().toISOString(),
+  });
+
+  if (!BASE_URL) {
+    const doc = await getDocument(docId);
+    await sleep(400);
+    return finish(await simulateStream(mockAnswer(q, doc), opts));
+  }
+
+  const doc = await getDocument(docId).catch(() => null);
+  const body: Record<string, unknown> = { question: q, stream: true };
+  if (doc?.pdfPath) body.pdf_path = doc.pdfPath;
+  if (docId) body.document_id = docId;
+
+  const headers = await backendHeaders("json");
+  headers.set("accept", "text/event-stream, application/json");
+
+  const res = await fetch(`${BASE_URL}/qa`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify(body),
+    signal: opts?.signal,
+  });
+  if (!res.ok) throw new Error(`API ${res.status}: ${(await res.text()).slice(0, 300)}`);
+
+  const contentType = res.headers.get("content-type") ?? "";
+  const streamable = !!res.body && !contentType.includes("application/json");
+
+  if (!streamable) {
+    const data = (await res.json()) as { answer?: string; content?: string; text?: string };
+    const text = data.answer ?? data.content ?? data.text ?? "";
+    return finish(await simulateStream(text, opts));
+  }
+
+  const reader = res.body!.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let full = "";
+  let sawToken = false;
+
+  const emit = (chunk: string) => {
+    if (!chunk) return;
+    if (!sawToken) {
+      sawToken = true;
+      opts?.onFirstToken?.();
+    }
+    full += chunk;
+    opts?.onToken?.(chunk, full);
+  };
+
+  const handleLine = (line: string) => {
+    const trimmed = line.trim();
+    if (!trimmed) return;
+    if (trimmed.startsWith("event:") || trimmed.startsWith(":")) return;
+    const payload = trimmed.startsWith("data:") ? trimmed.slice(5).trim() : trimmed;
+    if (!payload || payload === "[DONE]") return;
+    if (payload.startsWith("{") || payload.startsWith("[")) {
+      try {
+        emit(String(pickDelta(JSON.parse(payload)) ?? ""));
+        return;
+      } catch {
+        /* not JSON after all — fall through to raw text */
+      }
+    }
+    emit(payload);
+  };
+
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      // SSE/NDJSON are line-delimited; keep the trailing partial line buffered.
+      if (buffer.includes("\n")) {
+        const lines = buffer.split(/\r?\n/);
+        buffer = lines.pop() ?? "";
+        lines.forEach(handleLine);
+      } else if (!contentType.includes("event-stream") && buffer.length > 0) {
+        // Raw chunked text/plain: emit as it arrives.
+        emit(buffer);
+        buffer = "";
+      }
+    }
+    buffer += decoder.decode();
+    if (buffer.trim()) handleLine(buffer);
+  } catch (e) {
+    if ((e as Error).name === "AbortError") throw new StreamAbortedError();
+    if (!full) throw e;
+  } finally {
+    try {
+      reader.releaseLock();
+    } catch {
+      /* already released */
+    }
+  }
+
+  // Backend streamed a single JSON blob without SSE framing.
+  if (!full && buffer) full = buffer;
+  if (!sawToken && full) await simulateStream(full, opts);
+  return finish(full);
+}
