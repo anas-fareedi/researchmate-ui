@@ -155,9 +155,13 @@ const Index = () => {
     }
   }, [activity]);
 
+  const stopAnswer = useCallback(() => {
+    abortRef.current?.abort();
+  }, []);
+
   const handleAsk = useCallback(
     async (question: string) => {
-      if (!activeDoc) return;
+      if (!activeDoc || askingDocId) return;
       setRightTab("qa");
       const userMsg: ChatMessage = {
         id: newId(),
@@ -167,24 +171,70 @@ const Index = () => {
       };
       const prev = threads[activeDoc.id] ?? [];
       const nextThread = [...prev, userMsg];
-      const nextThreads = { ...threads, [activeDoc.id]: nextThread };
-      setThreads(nextThreads);
+      setThreads({ ...threads, [activeDoc.id]: nextThread });
       setAskingDocId(activeDoc.id);
-      try {
+      setStreamingText(null);
 
-        const answer = await askQuestion(activeDoc.id, question, nextThread);
+      activity.startRun("Answering", [
+        { id: "retrieve", label: "Retrieving document context" },
+        { id: "reason", label: "Reasoning over the PDF" },
+        { id: "answer", label: "Answering" },
+      ]);
+      activity.begin("retrieve", activeDoc.title);
+
+      abortRef.current?.abort();
+      const controller = new AbortController();
+      abortRef.current = controller;
+
+      let partial = "";
+      try {
+        activity.complete("retrieve");
+        activity.begin("reason");
+        const answer = await askQuestionStream(activeDoc.id, question, nextThread, {
+          signal: controller.signal,
+          onFirstToken: () => {
+            activity.complete("reason");
+            activity.begin("answer");
+          },
+          onToken: (_chunk, full) => {
+            partial = full;
+            setStreamingText(full);
+          },
+        });
+        activity.complete("answer");
         const finalThread = [...nextThread, answer];
         const finalThreads = { ...threads, [activeDoc.id]: finalThread };
         setThreads(finalThreads);
+        setStreamingText(null);
         await persist({ threads: finalThreads });
       } catch (e) {
-        toast.error("Couldn't get answer", { description: (e as Error).message });
+        setStreamingText(null);
+        const aborted = e instanceof StreamAbortedError || (e as Error).name === "AbortError";
+        activity.finishRun(true, aborted ? "Stopped by you" : (e as Error).message);
+        if (aborted) {
+          // Keep whatever was streamed so the user doesn't lose the partial answer.
+          if (partial.trim()) {
+            const stopped: ChatMessage = {
+              id: newId(),
+              role: "assistant",
+              content: `${partial.trim()}\n\n_(stopped)_`,
+              createdAt: new Date().toISOString(),
+            };
+            const finalThreads = { ...threads, [activeDoc.id]: [...nextThread, stopped] };
+            setThreads(finalThreads);
+            await persist({ threads: finalThreads });
+          }
+        } else {
+          toast.error("Couldn't get answer", { description: (e as Error).message });
+        }
       } finally {
+        if (abortRef.current === controller) abortRef.current = null;
         setAskingDocId(null);
       }
     },
-    [activeDoc, threads, persist],
+    [activeDoc, askingDocId, threads, persist, activity],
   );
+
 
   const restoreHistory = useCallback(async (item: HistoryItem) => {
     setLoading(true);
