@@ -1,8 +1,10 @@
-import { Brain, Loader2, Send } from "lucide-react";
+import { Brain, Loader2, Send, Square } from "lucide-react";
 import { FormEvent, useEffect, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { ChatMessage, SearchResult } from "@/lib/api";
+import { AgentTimeline } from "@/components/AgentTimeline";
+import type { AgentStep } from "@/hooks/use-agent-activity";
 import { Button } from "@/components/ui/button";
 
 type Props = {
@@ -11,49 +13,50 @@ type Props = {
   loading?: boolean;
   /** Document is still being prepared (downloaded/parsed) — Q&A not ready yet. */
   preparing?: boolean;
+  /** Partial assistant text currently streaming in (null when idle). */
+  streamingText?: string | null;
+  /** Live agent activity steps for the timeline. */
+  steps?: AgentStep[];
+  runLabel?: string | null;
+  onStop?: () => void;
   onAsk: (q: string) => void;
 };
 
-export function QAPanel({ doc, messages, loading, preparing, onAsk }: Props) {
+export function QAPanel({
+  doc,
+  messages,
+  loading,
+  preparing,
+  streamingText,
+  steps = [],
+  runLabel,
+  onStop,
+  onAsk,
+}: Props) {
   const [value, setValue] = useState("");
   const scrollRef = useRef<HTMLDivElement>(null);
-
-  // Track which assistant messages have finished (or should skip) typing.
-  // Any message present on first render or on doc change is considered "already seen".
-  const seenIdsRef = useRef<Set<string>>(new Set());
-  const [, force] = useState(0);
-  const currentDocId = doc?.id ?? null;
-  const prevDocIdRef = useRef<string | null>(null);
-
-  useEffect(() => {
-    if (prevDocIdRef.current !== currentDocId) {
-      // On doc switch, mark all existing messages as seen (no replay animation).
-      seenIdsRef.current = new Set(messages.map((m) => m.id));
-      prevDocIdRef.current = currentDocId;
-      force((n) => n + 1);
-    }
-  }, [currentDocId, messages]);
+  const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
-  }, [messages, loading]);
+  }, [messages, loading, streamingText]);
+
+  // Keep the composer ready for the next question.
+  useEffect(() => {
+    if (doc && !preparing && !loading) inputRef.current?.focus();
+  }, [doc, preparing, loading]);
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
     const q = value.trim();
-    if (!q || !doc) return;
+    if (!q || !doc || loading || preparing) return;
     onAsk(q);
     setValue("");
   };
 
-  const markSeen = (id: string) => {
-    if (!seenIdsRef.current.has(id)) {
-      seenIdsRef.current.add(id);
-      force((n) => n + 1);
-    }
-  };
-
   const thinking = !!loading;
+  const streaming = streamingText !== null && streamingText !== undefined;
+
 
   return (
     <div
