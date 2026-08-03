@@ -188,20 +188,8 @@ export function QAPanel({
   );
 }
 
-function MessageBubble({
-  m,
-  animate,
-  onDone,
-  onTick,
-}: {
-  m: ChatMessage;
-  animate: boolean;
-  onDone: () => void;
-  onTick: () => void;
-}) {
+function MessageBubble({ m, cursor }: { m: ChatMessage; cursor?: boolean }) {
   const isUser = m.role === "user";
-  const displayed = useTypewriter(m.content, animate, { onDone, onTick });
-  const showCursor = animate && displayed.length < m.content.length;
 
   return (
     <div className={`flex gap-2.5 ${isUser ? "justify-end" : "justify-start"} animate-fade-up`}>
@@ -221,8 +209,8 @@ function MessageBubble({
           <p className="whitespace-pre-wrap">{m.content}</p>
         ) : (
           <>
-            <ReactMarkdown remarkPlugins={[remarkGfm]}>{displayed || "\u200B"}</ReactMarkdown>
-            {showCursor && (
+            <ReactMarkdown remarkPlugins={[remarkGfm]}>{m.content || "\u200B"}</ReactMarkdown>
+            {cursor && (
               <span className="inline-block w-1.5 h-4 -mb-0.5 ml-0.5 bg-primary/70 animate-pulse rounded-sm align-middle" />
             )}
           </>
@@ -232,48 +220,6 @@ function MessageBubble({
   );
 }
 
-/** Word-by-word reveal for assistant messages. Skips animation when `enabled` is false. */
-function useTypewriter(
-  full: string,
-  enabled: boolean,
-  { onDone, onTick }: { onDone: () => void; onTick: () => void },
-) {
-  const [text, setText] = useState(enabled ? "" : full);
-  const doneRef = useRef(false);
-
-  useEffect(() => {
-    if (!enabled) {
-      setText(full);
-      return;
-    }
-    // Split into tokens keeping whitespace so markdown structure survives.
-    const tokens = full.match(/\s+|\S+/g) ?? [];
-    let i = 0;
-    setText("");
-    doneRef.current = false;
-
-    // Aim for ~20-25 tokens/second — feels like ChatGPT streaming.
-    const stepMs = Math.max(15, Math.min(45, 1200 / Math.max(20, tokens.length / 4)));
-
-    const timer = window.setInterval(() => {
-      i += 1;
-      setText(tokens.slice(0, i).join(""));
-      onTick();
-      if (i >= tokens.length) {
-        window.clearInterval(timer);
-        if (!doneRef.current) {
-          doneRef.current = true;
-          onDone();
-        }
-      }
-    }, stepMs);
-
-    return () => window.clearInterval(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [full, enabled]);
-
-  return text;
-}
 
 function EmptyState({ text }: { text: string }) {
   return (
