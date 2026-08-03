@@ -112,6 +112,7 @@ const Index = () => {
   );
 
   const runSearch = useCallback(async (q: string) => {
+    abortRef.current?.abort();
     setQuery(q);
     setLoading(true);
     setActiveDoc(null);
@@ -252,6 +253,9 @@ const Index = () => {
   }, []);
 
   const goHome = () => {
+    abortRef.current?.abort();
+    setStreamingText(null);
+    activity.reset();
     setQuery("");
     setResults([]);
     setActiveDoc(null);
@@ -336,6 +340,9 @@ const Index = () => {
                     <Loader2 className="w-5 h-5 animate-spin text-primary" />
                     <div className="text-sm font-medium">Agent is researching…</div>
                   </div>
+                  <div className="mt-4">
+                    <AgentTimeline steps={activity.steps} runLabel={activity.runLabel} />
+                  </div>
                   <div className="mt-5 space-y-2.5">
                     {[100, 88, 72].map((w, i) => (
                       <div
@@ -359,7 +366,14 @@ const Index = () => {
                       setActiveDoc(r);
                       setPdfOpen(true);
                       setDocStatus("loading");
+                      setStreamingText(null);
                       setRightTab("preview");
+                      activity.startRun("Preparing document", [
+                        { id: "fetch", label: "Fetching PDF" },
+                        { id: "extract", label: "Extracting PDF text" },
+                        { id: "index", label: "Indexing for Q&A" },
+                      ]);
+                      activity.begin("fetch", r.filename ?? r.title);
                     }}
                   />
                 ))}
@@ -398,7 +412,7 @@ const Index = () => {
                       <PdfViewer
                         doc={activeDoc}
                         onClose={() => { setActiveDoc(null); setPdfOpen(false); }}
-                        onStatusChange={setDocStatus}
+                        onStatusChange={handleDocStatus}
                       />
                     </Suspense>
                   ) : (
@@ -414,6 +428,10 @@ const Index = () => {
                     messages={activeMessages}
                     loading={activeDoc ? askingDocId === activeDoc.id : false}
                     preparing={!!activeDoc && docStatus === "loading"}
+                    streamingText={streamingText}
+                    steps={activity.steps}
+                    runLabel={activity.runLabel}
+                    onStop={stopAnswer}
                     onAsk={handleAsk}
                   />
                 </TabsContent>
