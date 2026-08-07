@@ -578,7 +578,11 @@ export async function uploadPdf(
     source: "upload",
   };
   docCache.set(mapped.id, mapped);
+  // Keep the bytes we already have so the preview never depends on the
+  // backend's ephemeral disk during this session.
+  cacheLocalPdf(mapped.id, file);
   return mapped;
+
 }
 
 export function libraryDocToResult(d: LibraryDocument): SearchResult {
