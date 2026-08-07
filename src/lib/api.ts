@@ -212,11 +212,33 @@ function mapResearch(query: string, r: ResearchResponse): SearchResult {
 }
 
 /**
+ * In-session cache of PDF bytes we already have locally (e.g. a file the user
+ * just uploaded). The backend runs on ephemeral storage, so a freshly uploaded
+ * file can disappear after a server restart — serving from here keeps the
+ * preview working for the current session.
+ */
+const localPdfBlobs = new Map<string, Blob>();
+
+export function cacheLocalPdf(documentId: string, blob: Blob) {
+  localPdfBlobs.set(documentId, blob);
+}
+
+export class PdfUnavailableError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "PdfUnavailableError";
+  }
+}
+
+/**
  * Fetch a PDF from the backend through the authed proxy and return a blob URL.
  * Uploaded PDFs are stored on the backend as `{document_id}_{filename}`, while
  * generated research PDFs use the bare filename — try both.
  */
 export async function fetchPdfBlobUrl(filename: string, documentId?: string): Promise<string> {
+  if (documentId && localPdfBlobs.has(documentId)) {
+    return URL.createObjectURL(localPdfBlobs.get(documentId)!);
+  }
   if (!BASE_URL) throw new Error("Backend not configured");
   const headers = await backendHeaders("none");
   const candidates = Array.from(
@@ -227,6 +249,7 @@ export async function fetchPdfBlobUrl(filename: string, documentId?: string): Pr
       ].filter(Boolean) as string[],
     ),
   );
+  let allMissing = true;
   const errors: string[] = [];
   for (const name of candidates) {
     const res = await fetch(`${BASE_URL}/download-pdf?filename=${encodeURIComponent(name)}`, {
@@ -236,10 +259,17 @@ export async function fetchPdfBlobUrl(filename: string, documentId?: string): Pr
       const blob = await res.blob();
       return URL.createObjectURL(blob);
     }
+    if (res.status !== 404) allMissing = false;
     errors.push(`${res.status} for ${name}`);
+  }
+  if (allMissing) {
+    throw new PdfUnavailableError(
+      "This document is no longer stored on the research server (it restarts periodically and clears temporary files). Please upload the PDF again to preview and query it.",
+    );
   }
   throw new Error(`Download failed (${errors.join(", ")})`);
 }
+
 
 export async function searchDocuments(query: string): Promise<SearchResult[]> {
   const parsed = searchQuerySchema.safeParse(query);
