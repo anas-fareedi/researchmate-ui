@@ -750,7 +750,16 @@ export async function askQuestionStream(
     body: JSON.stringify(body),
     signal: opts?.signal,
   });
-  if (!res.ok) throw new Error(`API ${res.status}: ${(await res.text()).slice(0, 300)}`);
+  if (!res.ok) {
+    const text = (await res.text()).slice(0, 300);
+    if (res.status === 404 || /document not found/i.test(text)) {
+      throw new PdfUnavailableError(
+        "The research server no longer has this document (its temporary storage was cleared). Please upload the PDF again to continue asking questions.",
+      );
+    }
+    throw new Error(`API ${res.status}: ${text}`);
+  }
+
 
   const contentType = res.headers.get("content-type") ?? "";
   const streamable = !!res.body && !contentType.includes("application/json");
