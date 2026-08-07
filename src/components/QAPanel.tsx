@@ -1,7 +1,7 @@
 import { Brain, Loader2, Send, Square } from "lucide-react";
-import { FormEvent, useEffect, useRef, useState } from "react";
-import ReactMarkdown from "react-markdown";
-import remarkGfm from "remark-gfm";
+import { FormEvent, lazy, Suspense, useEffect, useRef, useState } from "react";
+
+const Markdown = lazy(() => import("@/components/Markdown"));
 import type { ChatMessage, SearchResult } from "@/lib/api";
 import { AgentTimeline } from "@/components/AgentTimeline";
 import type { AgentStep } from "@/hooks/use-agent-activity";
@@ -209,7 +209,9 @@ function MessageBubble({ m, cursor }: { m: ChatMessage; cursor?: boolean }) {
           <p className="whitespace-pre-wrap">{m.content}</p>
         ) : (
           <>
-            <ReactMarkdown remarkPlugins={[remarkGfm]}>{m.content || "\u200B"}</ReactMarkdown>
+            <Suspense fallback={<p className="whitespace-pre-wrap">{m.content}</p>}>
+              <Markdown>{m.content}</Markdown>
+            </Suspense>
             {cursor && (
               <span className="inline-block w-1.5 h-4 -mb-0.5 ml-0.5 bg-primary/70 animate-pulse rounded-sm align-middle" />
             )}
