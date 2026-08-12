@@ -654,6 +654,37 @@ export async function deleteHistoryItem(id: string): Promise<void> {
   if (error) throw error;
 }
 
+/** Deletes every history entry for the signed-in user (RLS scopes the delete). */
+export async function clearHistory(): Promise<void> {
+  const { data: userRes } = await supabase.auth.getUser();
+  const userId = userRes.user?.id;
+  if (!userId) throw new Error("Not signed in");
+  const { error } = await supabase.from("history").delete().eq("user_id", userId);
+  if (error) throw error;
+}
+
+/** Removes a single document from the user's library (metadata only). */
+export async function deleteDocument(documentId: string): Promise<void> {
+  const { error } = await supabase
+    .from("user_documents")
+    .delete()
+    .eq("document_id", documentId);
+  if (error) throw error;
+}
+
+/** Clears the user's library. Pass "research" or "upload" to clear one tab only. */
+export async function clearLibrary(kind?: "research" | "upload"): Promise<void> {
+  const { data: userRes } = await supabase.auth.getUser();
+  const userId = userRes.user?.id;
+  if (!userId) throw new Error("Not signed in");
+  let q = supabase.from("user_documents").delete().eq("user_id", userId);
+  if (kind === "research") q = q.eq("source", "research");
+  else if (kind === "upload") q = q.neq("source", "research");
+  const { error } = await q;
+  if (error) throw error;
+}
+
+
 export const newId = uid;
 
 // ---------- STREAMING Q&A ----------
