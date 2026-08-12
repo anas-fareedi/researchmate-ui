@@ -7,7 +7,8 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
-import { deleteHistoryItem, listHistory, type HistoryItem } from "@/lib/api";
+import { toast } from "sonner";
+import { clearHistory, deleteHistoryItem, listHistory, type HistoryItem } from "@/lib/api";
 
 type Props = {
   open: boolean;
