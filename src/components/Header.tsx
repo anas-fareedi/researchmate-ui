@@ -38,6 +38,7 @@ export const MODELS = ["ResearchMate-v4", "ResearchMate-v3", "ResearchMate-Lite"
 export function Header({ model, onModelChange, onOpenHistory, onOpenLibrary, onUploaded, onHome }: Props) {
   const { theme, toggle } = useTheme();
   const { user, signOut } = useAuth();
+  const health = useBackendHealth();
   const email = user?.email ?? "";
   const initial = (email[0] || "?").toUpperCase();
 
