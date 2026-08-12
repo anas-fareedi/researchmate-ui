@@ -46,14 +46,35 @@ export function HistoryDrawer({ open, onOpenChange, onSelect, refreshKey }: Prop
     setItems((prev) => prev.filter((i) => i.id !== id));
   };
 
+  const clearAll = async () => {
+    if (!window.confirm("Delete all search history? This cannot be undone.")) return;
+    try {
+      await clearHistory();
+      setItems([]);
+      toast.success("History cleared");
+    } catch (e) {
+      toast.error("Couldn't clear history", { description: (e as Error).message });
+    }
+  };
+
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent side="left" className="w-[340px] sm:w-[400px] p-0 flex flex-col">
-        <SheetHeader className="px-5 py-4 border-b border-border">
+        <SheetHeader className="px-5 py-4 border-b border-border flex-row items-center justify-between">
           <SheetTitle className="flex items-center gap-2 text-base">
             <Clock className="w-4 h-4" /> History
           </SheetTitle>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={clearAll}
+            disabled={items.length === 0}
+            className="text-destructive hover:text-destructive"
+          >
+            <Trash2 className="w-4 h-4 mr-1.5" /> Clear all
+          </Button>
         </SheetHeader>
+
 
         <div className="flex-1 overflow-y-auto px-3 py-3">
           {items.length === 0 && (
