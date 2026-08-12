@@ -1,4 +1,4 @@
-import { FileText, Library as LibraryIcon, Download, RefreshCw, Sparkles, Upload } from "lucide-react";
+import { FileText, Library as LibraryIcon, Download, RefreshCw, Sparkles, Upload, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import {
   Sheet,
@@ -9,6 +9,8 @@ import {
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
 import {
+  clearLibrary,
+  deleteDocument,
   downloadPdfUrl,
   libraryDocToResult,
   listDocuments,
