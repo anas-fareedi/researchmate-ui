@@ -101,13 +101,43 @@ export function Header({ model, onModelChange, onOpenHistory, onOpenLibrary, onU
             </SelectContent>
           </Select>
 
-          <div className="hidden md:flex items-center gap-2 text-sm text-muted-foreground">
+          <button
+            onClick={() => {
+              health.check();
+              toast.message(
+                health.status === "online"
+                  ? "Backend is online"
+                  : health.status === "offline"
+                    ? "Backend is unreachable"
+                    : "Checking backend…",
+                {
+                  description: health.lastChecked
+                    ? `Last checked ${health.lastChecked.toLocaleTimeString()}${health.detail ? ` · ${health.detail}` : ""}`
+                    : undefined,
+                },
+              );
+            }}
+            className="hidden md:flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground smooth"
+            aria-label="Check backend status"
+            title="Check backend status"
+          >
             <span className="relative flex w-2 h-2">
-              <span className="absolute inline-flex h-full w-full rounded-full bg-[hsl(var(--success))] opacity-75 animate-ping" />
-              <span className="relative inline-flex rounded-full h-2 w-2 bg-[hsl(var(--success))]" />
+              {health.status === "online" && (
+                <span className="absolute inline-flex h-full w-full rounded-full bg-[hsl(var(--success))] opacity-75 animate-ping" />
+              )}
+              <span
+                className={`relative inline-flex rounded-full h-2 w-2 ${
+                  health.status === "online"
+                    ? "bg-[hsl(var(--success))]"
+                    : health.status === "offline"
+                      ? "bg-destructive"
+                      : "bg-muted-foreground animate-pulse"
+                }`}
+              />
             </span>
-            Online
-          </div>
+            {health.status === "online" ? "Online" : health.status === "offline" ? "Offline" : "Checking"}
+          </button>
+
 
           {user && (
             <DropdownMenu>
