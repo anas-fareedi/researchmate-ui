@@ -18,6 +18,8 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { useTheme } from "@/hooks/use-theme";
 import { useAuth } from "@/hooks/use-auth";
+import { useBackendHealth } from "@/hooks/use-backend-health";
+import { toast } from "sonner";
 import { UploadPdfButton } from "@/components/UploadPdfButton";
 import type { SearchResult } from "@/lib/api";
 
