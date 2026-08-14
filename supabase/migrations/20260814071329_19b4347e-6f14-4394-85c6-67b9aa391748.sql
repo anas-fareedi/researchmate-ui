@@ -1,0 +1,1 @@
+ALTER TABLE public.history ADD COLUMN IF NOT EXISTS results JSONB NOT NULL DEFAULT '[]'::jsonb;

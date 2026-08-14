@@ -20,6 +20,7 @@ export type Database = {
           id: string
           query: string
           result_count: number
+          results: Json
           threads: Json
           updated_at: string
           user_id: string
@@ -29,6 +30,7 @@ export type Database = {
           id?: string
           query: string
           result_count?: number
+          results?: Json
           threads?: Json
           updated_at?: string
           user_id: string
@@ -38,6 +40,7 @@ export type Database = {
           id?: string
           query?: string
           result_count?: number
+          results?: Json
           threads?: Json
           updated_at?: string
           user_id?: string
