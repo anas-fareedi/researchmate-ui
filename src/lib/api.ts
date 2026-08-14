@@ -62,7 +62,10 @@ export type HistoryItem = {
   createdAt: string;
   resultCount: number;
   threads: Record<string, ChatMessage[]>; // docId -> messages
+  /** Documents produced by this search, so reopening it never re-runs research. */
+  results?: SearchResult[];
 };
+
 
 const DIRECT_API_URL = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.replace(/\/$/, "");
 const SUPABASE_URL = (import.meta.env.VITE_SUPABASE_URL as string | undefined)?.replace(/\/$/, "");
