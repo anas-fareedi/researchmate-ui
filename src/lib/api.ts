@@ -318,48 +318,6 @@ export async function getDocument(id: string): Promise<SearchResult> {
   return doc;
 }
 
-export async function askQuestion(
-  docId: string,
-  question: string,
-  _history: ChatMessage[],
-): Promise<ChatMessage> {
-  const parsed = questionSchema.safeParse(question);
-  if (!parsed.success) throw new Error(parsed.error.issues[0].message);
-  const q = parsed.data;
-  if (BASE_URL) {
-    try {
-      const doc = await getDocument(docId).catch(() => null);
-      const body: Record<string, unknown> = { question: q };
-      if (doc?.pdfPath) body.pdf_path = doc.pdfPath;
-      if (docId) body.document_id = docId;
-      const res = await http<{ answer?: string; content?: string }>(`/qa`, {
-        method: "POST",
-        body: JSON.stringify(body),
-      });
-      return {
-        id: uid(),
-        role: "assistant",
-        content: res.answer ?? res.content ?? "(empty response)",
-        createdAt: new Date().toISOString(),
-      };
-    } catch (e) {
-      return {
-        id: uid(),
-        role: "assistant",
-        content: `Couldn't reach Q&A backend: ${(e as Error).message}`,
-        createdAt: new Date().toISOString(),
-      };
-    }
-  }
-  await sleep(700);
-  const doc = await getDocument(docId);
-  return {
-    id: uid(),
-    role: "assistant",
-    content: mockAnswer(q, doc),
-    createdAt: new Date().toISOString(),
-  };
-}
 
 // ---------- LIBRARY / UPLOAD / HEALTH ----------
 
