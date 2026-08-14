@@ -362,13 +362,7 @@ export async function askQuestion(
 }
 
 // ---------- LIBRARY / UPLOAD / HEALTH ----------
-type DocumentRow = {
-  document_id: string;
-  filename: string;
-  supabase_url?: string;
-  created_at?: string;
-  source?: string;
-};
+
 
 export async function getHealth(): Promise<{ status: string }> {
   if (!BASE_URL) return { status: "mock" };
