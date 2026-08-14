@@ -15,6 +15,7 @@ import {
   askQuestionStream,
   StreamAbortedError,
   newId,
+  primeDocCache,
   saveHistoryItem,
   searchDocuments,
   type ChatMessage,
@@ -103,6 +104,7 @@ const Index = () => {
         createdAt: new Date().toISOString(),
         resultCount: (next.results ?? results).length,
         threads: next.threads ?? threads,
+        results: next.results ?? results,
       };
       await saveHistoryItem(item);
       if (!historyId) setHistoryId(id);
@@ -144,6 +146,7 @@ const Index = () => {
         createdAt: new Date().toISOString(),
         resultCount: r.length,
         threads: {},
+        results: r,
       });
       setHistoryRefresh((n) => n + 1);
       setLibraryRefresh((n) => n + 1);
@@ -245,8 +248,17 @@ const Index = () => {
     setThreads(item.threads ?? {});
     setPdfOpen(false);
     try {
+      // Reuse the documents saved with this entry — re-running the search would
+      // generate a brand new (duplicate) PDF on the backend.
+      const saved = item.results ?? [];
+      if (saved.length) {
+        primeDocCache(saved);
+        setResults(saved);
+        return;
+      }
       const r = await searchDocuments(item.query);
       setResults(r);
+      await saveHistoryItem({ ...item, resultCount: r.length, results: r });
     } finally {
       setLoading(false);
     }
