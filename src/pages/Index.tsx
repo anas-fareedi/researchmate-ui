@@ -113,10 +113,14 @@ const Index = () => {
     [historyId, query, results, threads],
   );
 
+  const searchingRef = useRef(false);
   const runSearch = useCallback(async (q: string) => {
+    if (searchingRef.current) return; // ignore double submits — each run makes a new PDF
+    searchingRef.current = true;
     abortRef.current?.abort();
     setQuery(q);
     setLoading(true);
+
     setActiveDoc(null);
     setThreads({});
     setHistoryId(null);
