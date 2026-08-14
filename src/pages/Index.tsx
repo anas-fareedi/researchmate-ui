@@ -159,8 +159,10 @@ const Index = () => {
       activity.finishRun(true, (e as Error).message);
       toast.error("Search failed", { description: (e as Error).message });
     } finally {
+      searchingRef.current = false;
       setLoading(false);
     }
+
   }, [activity]);
 
   const stopAnswer = useCallback(() => {
