@@ -542,8 +542,11 @@ type HistoryRow = {
   query: string;
   result_count: number;
   threads: Record<string, ChatMessage[]>;
+  results?: SearchResult[] | null;
   created_at: string;
 };
+
+const HISTORY_COLS = "id, query, result_count, threads, results, created_at";
 
 const rowToItem = (r: HistoryRow): HistoryItem => ({
   id: r.id,
@@ -551,16 +554,17 @@ const rowToItem = (r: HistoryRow): HistoryItem => ({
   createdAt: r.created_at,
   resultCount: r.result_count,
   threads: r.threads ?? {},
+  results: Array.isArray(r.results) ? r.results : [],
 });
 
 export async function listHistory(): Promise<HistoryItem[]> {
   const { data, error } = await supabase
     .from("history")
-    .select("id, query, result_count, threads, created_at")
+    .select(HISTORY_COLS)
     .order("created_at", { ascending: false })
     .limit(100);
   if (error) throw error;
-  return (data as HistoryRow[]).map(rowToItem);
+  return (data as unknown as HistoryRow[]).map(rowToItem);
 }
 
 export async function saveHistoryItem(item: HistoryItem): Promise<HistoryItem> {
@@ -574,15 +578,17 @@ export async function saveHistoryItem(item: HistoryItem): Promise<HistoryItem> {
     query: item.query,
     result_count: item.resultCount,
     threads: item.threads,
+    results: item.results ?? [],
   };
   const { data, error } = await supabase
     .from("history")
     .upsert(payload, { onConflict: "id" })
-    .select("id, query, result_count, threads, created_at")
+    .select(HISTORY_COLS)
     .single();
   if (error) throw error;
-  return rowToItem(data as HistoryRow);
+  return rowToItem(data as unknown as HistoryRow);
 }
+
 
 export async function deleteHistoryItem(id: string): Promise<void> {
   const { error } = await supabase.from("history").delete().eq("id", id);
