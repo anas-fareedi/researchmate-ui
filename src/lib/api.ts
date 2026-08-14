@@ -274,10 +274,31 @@ export async function fetchPdfBlobUrl(filename: string, documentId?: string): Pr
 }
 
 
+/**
+ * Research runs are expensive and each one creates a new PDF on the backend.
+ * De-duplicate by normalized query: concurrent or repeated submissions of the
+ * same query reuse the first run instead of generating a second identical PDF.
+ */
+const researchRuns = new Map<string, Promise<SearchResult[]>>();
+const normalizeQuery = (q: string) => q.toLowerCase().replace(/\s+/g, " ").trim();
+
 export async function searchDocuments(query: string): Promise<SearchResult[]> {
   const parsed = searchQuerySchema.safeParse(query);
   if (!parsed.success) throw new Error(parsed.error.issues[0].message);
   const q = parsed.data;
+  const key = normalizeQuery(q);
+  const existing = researchRuns.get(key);
+  if (existing) return existing;
+
+  const run = runSearch(q).catch((e) => {
+    researchRuns.delete(key); // let the user retry after a failure
+    throw e;
+  });
+  researchRuns.set(key, run);
+  return run;
+}
+
+async function runSearch(q: string): Promise<SearchResult[]> {
   if (BASE_URL) {
     const raw = await http<ResearchResponse>(`/research`, {
       method: "POST",
@@ -311,6 +332,12 @@ export async function searchDocuments(query: string): Promise<SearchResult[]> {
   r.forEach((d) => docCache.set(d.id, d));
   return r;
 }
+
+/** Re-populate the in-memory doc cache from a restored history entry. */
+export function primeDocCache(docs: SearchResult[]) {
+  docs.forEach((d) => d?.id && docCache.set(d.id, d));
+}
+
 
 
 export async function getDocument(id: string): Promise<SearchResult> {
