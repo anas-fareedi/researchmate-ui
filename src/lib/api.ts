@@ -62,7 +62,10 @@ export type HistoryItem = {
   createdAt: string;
   resultCount: number;
   threads: Record<string, ChatMessage[]>; // docId -> messages
+  /** Documents produced by this search, so reopening it never re-runs research. */
+  results?: SearchResult[];
 };
+
 
 const DIRECT_API_URL = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.replace(/\/$/, "");
 const SUPABASE_URL = (import.meta.env.VITE_SUPABASE_URL as string | undefined)?.replace(/\/$/, "");
@@ -271,10 +274,31 @@ export async function fetchPdfBlobUrl(filename: string, documentId?: string): Pr
 }
 
 
+/**
+ * Research runs are expensive and each one creates a new PDF on the backend.
+ * De-duplicate by normalized query: concurrent or repeated submissions of the
+ * same query reuse the first run instead of generating a second identical PDF.
+ */
+const researchRuns = new Map<string, Promise<SearchResult[]>>();
+const normalizeQuery = (q: string) => q.toLowerCase().replace(/\s+/g, " ").trim();
+
 export async function searchDocuments(query: string): Promise<SearchResult[]> {
   const parsed = searchQuerySchema.safeParse(query);
   if (!parsed.success) throw new Error(parsed.error.issues[0].message);
   const q = parsed.data;
+  const key = normalizeQuery(q);
+  const existing = researchRuns.get(key);
+  if (existing) return existing;
+
+  const run = runSearch(q).catch((e) => {
+    researchRuns.delete(key); // let the user retry after a failure
+    throw e;
+  });
+  researchRuns.set(key, run);
+  return run;
+}
+
+async function runSearch(q: string): Promise<SearchResult[]> {
   if (BASE_URL) {
     const raw = await http<ResearchResponse>(`/research`, {
       method: "POST",
@@ -308,6 +332,12 @@ export async function searchDocuments(query: string): Promise<SearchResult[]> {
   r.forEach((d) => docCache.set(d.id, d));
   return r;
 }
+
+/** Re-populate the in-memory doc cache from a restored history entry. */
+export function primeDocCache(docs: SearchResult[]) {
+  docs.forEach((d) => d?.id && docCache.set(d.id, d));
+}
+
 
 
 export async function getDocument(id: string): Promise<SearchResult> {
@@ -512,8 +542,11 @@ type HistoryRow = {
   query: string;
   result_count: number;
   threads: Record<string, ChatMessage[]>;
+  results?: SearchResult[] | null;
   created_at: string;
 };
+
+const HISTORY_COLS = "id, query, result_count, threads, results, created_at";
 
 const rowToItem = (r: HistoryRow): HistoryItem => ({
   id: r.id,
@@ -521,16 +554,17 @@ const rowToItem = (r: HistoryRow): HistoryItem => ({
   createdAt: r.created_at,
   resultCount: r.result_count,
   threads: r.threads ?? {},
+  results: Array.isArray(r.results) ? r.results : [],
 });
 
 export async function listHistory(): Promise<HistoryItem[]> {
   const { data, error } = await supabase
     .from("history")
-    .select("id, query, result_count, threads, created_at")
+    .select(HISTORY_COLS)
     .order("created_at", { ascending: false })
     .limit(100);
   if (error) throw error;
-  return (data as HistoryRow[]).map(rowToItem);
+  return (data as unknown as HistoryRow[]).map(rowToItem);
 }
 
 export async function saveHistoryItem(item: HistoryItem): Promise<HistoryItem> {
@@ -544,15 +578,17 @@ export async function saveHistoryItem(item: HistoryItem): Promise<HistoryItem> {
     query: item.query,
     result_count: item.resultCount,
     threads: item.threads,
+    results: item.results ?? [],
   };
   const { data, error } = await supabase
     .from("history")
     .upsert(payload, { onConflict: "id" })
-    .select("id, query, result_count, threads, created_at")
+    .select(HISTORY_COLS)
     .single();
   if (error) throw error;
-  return rowToItem(data as HistoryRow);
+  return rowToItem(data as unknown as HistoryRow);
 }
+
 
 export async function deleteHistoryItem(id: string): Promise<void> {
   const { error } = await supabase.from("history").delete().eq("id", id);
