@@ -396,53 +396,6 @@ export async function listDocuments(limit = 50): Promise<LibraryDocument[]> {
   }));
 }
 
-/**
- * Returns documents that exist on the backend's global /documents endpoint
- * but have NOT yet been claimed by ANY user in user_documents. Used for the
- * one-time "claim previous uploads" migration flow.
- */
-export async function listUnclaimedDocuments(limit = 200): Promise<LibraryDocument[]> {
-  if (!BASE_URL) return [];
-  const { data: userRes } = await supabase.auth.getUser();
-  if (!userRes.user) return [];
-
-  const res = await http<{ documents: DocumentRow[] }>(`/documents?limit=${limit}`);
-  const remote = res.documents ?? [];
-  if (remote.length === 0) return [];
-
-  const ids = remote.map((d) => d.document_id);
-  const { data: claimed, error } = await supabase
-    .from("user_documents")
-    .select("document_id")
-    .in("document_id", ids);
-  if (error) throw error;
-  const claimedSet = new Set((claimed ?? []).map((r) => r.document_id));
-
-  return remote
-    .filter((d) => !claimedSet.has(d.document_id))
-    .map((d) => ({
-      documentId: d.document_id,
-      filename: d.filename,
-      supabaseUrl: d.supabase_url ?? "",
-      createdAt: d.created_at ?? "",
-      source: d.source ?? "upload",
-    }));
-}
-
-/** Claim an unclaimed document for the current user. */
-export async function claimDocument(doc: LibraryDocument): Promise<void> {
-  const { data: userRes } = await supabase.auth.getUser();
-  const userId = userRes.user?.id;
-  if (!userId) throw new Error("You must be signed in to claim documents");
-  const { error } = await supabase.from("user_documents").insert({
-    user_id: userId,
-    document_id: doc.documentId,
-    filename: doc.filename,
-    supabase_url: doc.supabaseUrl || null,
-    source: doc.source || "upload",
-  });
-  if (error) throw error;
-}
 
 export function downloadPdfUrl(filename: string): string {
   const url = DIRECT_API_URL || BASE_URL;
