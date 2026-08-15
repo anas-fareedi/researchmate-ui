@@ -84,14 +84,28 @@ export function HistoryDrawer({ open, onOpenChange, onSelect, refreshKey }: Prop
             <Trash2 className="w-4 h-4 mr-1.5" /> Clear all
           </Button>
         </SheetHeader>
-
+        <div className="px-3 pt-3">
+          <div className="relative">
+            <SearchIcon className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              value={filter}
+              onChange={(e) => setFilter(e.target.value)}
+              placeholder="Search history…"
+              className="pl-9 h-9"
+              aria-label="Search history"
+            />
+          </div>
+        </div>
 
         <div className="flex-1 overflow-y-auto px-3 py-3">
-          {items.length === 0 && (
+          {filtered.length === 0 && (
             <p className="text-sm text-muted-foreground text-center py-12 px-6">
-              Your past searches and Q&amp;A threads will appear here.
+              {filter.trim()
+                ? "No searches match your filter."
+                : "Your past searches and Q\u0026A threads will appear here."}
             </p>
           )}
+
 
           {Object.entries(grouped).map(([label, list]) => (
             <div key={label} className="mb-4">
