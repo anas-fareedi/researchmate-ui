@@ -1,19 +1,31 @@
-import { FileText, Library as LibraryIcon, Download, RefreshCw, Sparkles, Upload, Trash2 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
 import {
-  Sheet,
-  SheetContent,
-  SheetHeader,
-  SheetTitle,
-} from "@/components/ui/sheet";
+  Check,
+  Download,
+  FileText,
+  Library as LibraryIcon,
+  Pencil,
+  Pin,
+  PinOff,
+  RefreshCw,
+  Search,
+  Sparkles,
+  Trash2,
+  Upload,
+  X,
+} from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import {
   clearLibrary,
   deleteDocument,
   downloadPdfUrl,
   libraryDocToResult,
   listDocuments,
+  renameDocument,
+  setDocumentPinned,
   type LibraryDocument,
   type SearchResult,
 } from "@/lib/api";
@@ -26,15 +38,19 @@ type Props = {
   refreshKey?: number;
 };
 
+const displayName = (d: LibraryDocument) => d.title || d.filename;
+
 export function LibraryDrawer({ open, onOpenChange, onSelect, refreshKey }: Props) {
   const [items, setItems] = useState<LibraryDocument[]>([]);
   const [loading, setLoading] = useState(false);
+  const [filter, setFilter] = useState("");
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [draftName, setDraftName] = useState("");
 
   const load = async () => {
     setLoading(true);
     try {
-      const docs = await listDocuments(100);
-      setItems(docs);
+      setItems(await listDocuments(100));
     } catch (e) {
       toast.error("Couldn't load library", { description: (e as Error).message });
     } finally {
@@ -48,14 +64,27 @@ export function LibraryDrawer({ open, onOpenChange, onSelect, refreshKey }: Prop
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, refreshKey]);
 
+  const visible = useMemo(() => {
+    const q = filter.trim().toLowerCase();
+    const matched = q
+      ? items.filter((d) => `${displayName(d)} ${d.filename}`.toLowerCase().includes(q))
+      : items;
+    return [...matched].sort(
+      (a, b) => Number(!!b.pinned) - Number(!!a.pinned) || b.createdAt.localeCompare(a.createdAt),
+    );
+  }, [items, filter]);
+
   const generated = useMemo(
-    () => items.filter((d) => (d.source || "").toLowerCase() === "research"),
-    [items],
+    () => visible.filter((d) => (d.source || "").toLowerCase() === "research"),
+    [visible],
   );
   const uploaded = useMemo(
-    () => items.filter((d) => (d.source || "").toLowerCase() !== "research"),
-    [items],
+    () => visible.filter((d) => (d.source || "").toLowerCase() !== "research"),
+    [visible],
   );
+
+  const patch = (id: string, next: Partial<LibraryDocument>) =>
+    setItems((prev) => prev.map((d) => (d.documentId === id ? { ...d, ...next } : d)));
 
   const removeOne = async (doc: LibraryDocument) => {
     try {
@@ -64,6 +93,29 @@ export function LibraryDrawer({ open, onOpenChange, onSelect, refreshKey }: Prop
       toast.success("Removed from library");
     } catch (e) {
       toast.error("Couldn't remove document", { description: (e as Error).message });
+    }
+  };
+
+  const togglePin = async (doc: LibraryDocument) => {
+    const next = !doc.pinned;
+    patch(doc.documentId, { pinned: next }); // optimistic
+    try {
+      await setDocumentPinned(doc.documentId, next);
+    } catch (e) {
+      patch(doc.documentId, { pinned: !next });
+      toast.error("Couldn't update pin", { description: (e as Error).message });
+    }
+  };
+
+  const commitRename = async (doc: LibraryDocument) => {
+    const value = draftName.trim();
+    setEditingId(null);
+    if (!value || value === displayName(doc)) return;
+    try {
+      const saved = await renameDocument(doc.documentId, value);
+      patch(doc.documentId, { title: saved });
+    } catch (e) {
+      toast.error("Couldn't rename document", { description: (e as Error).message });
     }
   };
 
@@ -88,7 +140,9 @@ export function LibraryDrawer({ open, onOpenChange, onSelect, refreshKey }: Prop
   const renderList = (list: LibraryDocument[], emptyText: string, kind: "research" | "upload") => {
     if (!loading && list.length === 0) {
       return (
-        <p className="text-sm text-muted-foreground text-center py-12 px-6">{emptyText}</p>
+        <p className="text-sm text-muted-foreground text-center py-12 px-6">
+          {filter.trim() ? "No documents match your search." : emptyText}
+        </p>
       );
     }
     return (
@@ -109,42 +163,92 @@ export function LibraryDrawer({ open, onOpenChange, onSelect, refreshKey }: Prop
           {list.map((d) => (
             <li
               key={d.documentId}
-              className="group flex items-center gap-2 rounded-xl hover:bg-muted smooth"
+              className="group flex items-center gap-1 rounded-xl hover:bg-muted smooth"
             >
-              <button
-                onClick={() => {
-                  onSelect(libraryDocToResult(d));
-                  onOpenChange(false);
-                }}
-                className="flex-1 text-left px-3 py-2.5 min-w-0"
-              >
-                <div className="flex items-center gap-2">
-                  <FileText className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
-                  <span className="text-sm font-medium truncate">{d.filename}</span>
+              {editingId === d.documentId ? (
+                <div className="flex-1 flex items-center gap-1 px-2 py-1.5">
+                  <Input
+                    autoFocus
+                    value={draftName}
+                    maxLength={120}
+                    onChange={(e) => setDraftName(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") commitRename(d);
+                      if (e.key === "Escape") setEditingId(null);
+                    }}
+                    className="h-8 text-sm"
+                    aria-label="Document name"
+                  />
+                  <Button size="icon" variant="ghost" onClick={() => commitRename(d)} aria-label="Save name">
+                    <Check className="w-4 h-4" />
+                  </Button>
+                  <Button size="icon" variant="ghost" onClick={() => setEditingId(null)} aria-label="Cancel">
+                    <X className="w-4 h-4" />
+                  </Button>
                 </div>
-                <div className="text-xs text-muted-foreground mt-0.5 pl-[1.375rem]">
-                  {d.createdAt ? new Date(d.createdAt).toLocaleString() : d.source}
-                </div>
-              </button>
-              <a
-                href={d.supabaseUrl || downloadPdfUrl(d.filename)}
-                target="_blank"
-                rel="noreferrer"
-                className="opacity-0 group-hover:opacity-100 p-2 rounded-md hover:bg-accent smooth"
-                aria-label="Download"
-                onClick={(e) => e.stopPropagation()}
-              >
-                <Download className="w-4 h-4" />
-              </a>
-              <Button
-                variant="ghost"
-                size="icon"
-                className="opacity-0 group-hover:opacity-100 mr-1 text-destructive hover:text-destructive"
-                onClick={() => removeOne(d)}
-                aria-label="Remove"
-              >
-                <Trash2 className="w-4 h-4" />
-              </Button>
+              ) : (
+                <>
+                  <button
+                    onClick={() => {
+                      onSelect(libraryDocToResult(d));
+                      onOpenChange(false);
+                    }}
+                    className="flex-1 text-left px-3 py-2.5 min-w-0"
+                  >
+                    <div className="flex items-center gap-2">
+                      {d.pinned ? (
+                        <Pin className="w-3.5 h-3.5 text-primary shrink-0" />
+                      ) : (
+                        <FileText className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
+                      )}
+                      <span className="text-sm font-medium truncate">{displayName(d)}</span>
+                    </div>
+                    <div className="text-xs text-muted-foreground mt-0.5 pl-[1.375rem] truncate">
+                      {d.createdAt ? new Date(d.createdAt).toLocaleString() : d.source}
+                    </div>
+                  </button>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className={d.pinned ? "" : "opacity-0 group-hover:opacity-100"}
+                    onClick={() => togglePin(d)}
+                    aria-label={d.pinned ? "Unpin" : "Pin"}
+                  >
+                    {d.pinned ? <PinOff className="w-4 h-4" /> : <Pin className="w-4 h-4" />}
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="opacity-0 group-hover:opacity-100"
+                    onClick={() => {
+                      setDraftName(displayName(d));
+                      setEditingId(d.documentId);
+                    }}
+                    aria-label="Rename"
+                  >
+                    <Pencil className="w-4 h-4" />
+                  </Button>
+                  <a
+                    href={d.supabaseUrl || downloadPdfUrl(d.filename)}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="opacity-0 group-hover:opacity-100 p-2 rounded-md hover:bg-accent smooth"
+                    aria-label="Download"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <Download className="w-4 h-4" />
+                  </a>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="opacity-0 group-hover:opacity-100 mr-1 text-destructive hover:text-destructive"
+                    onClick={() => removeOne(d)}
+                    aria-label="Remove"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </Button>
+                </>
+              )}
             </li>
           ))}
         </ul>
@@ -154,7 +258,7 @@ export function LibraryDrawer({ open, onOpenChange, onSelect, refreshKey }: Prop
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent side="right" className="w-[360px] sm:w-[420px] p-0 flex flex-col">
+      <SheetContent side="right" className="w-[360px] sm:w-[440px] p-0 flex flex-col">
         <SheetHeader className="px-5 py-4 border-b border-border flex-row items-center justify-between">
           <SheetTitle className="flex items-center gap-2 text-base">
             <LibraryIcon className="w-4 h-4" /> Library
@@ -163,6 +267,19 @@ export function LibraryDrawer({ open, onOpenChange, onSelect, refreshKey }: Prop
             <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} />
           </Button>
         </SheetHeader>
+
+        <div className="px-3 pt-3">
+          <div className="relative">
+            <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              value={filter}
+              onChange={(e) => setFilter(e.target.value)}
+              placeholder="Search documents…"
+              className="pl-9 h-9"
+              aria-label="Search documents"
+            />
+          </div>
+        </div>
 
         <Tabs defaultValue="generated" className="flex-1 flex flex-col min-h-0">
           <TabsList className="mx-3 mt-3 grid grid-cols-2">
@@ -184,7 +301,6 @@ export function LibraryDrawer({ open, onOpenChange, onSelect, refreshKey }: Prop
           </TabsContent>
         </Tabs>
       </SheetContent>
-
     </Sheet>
   );
 }

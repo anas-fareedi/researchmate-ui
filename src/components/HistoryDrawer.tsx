@@ -1,5 +1,5 @@
 import { Clock, Trash2, Search as SearchIcon } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   Sheet,
   SheetContent,
@@ -7,6 +7,7 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { toast } from "sonner";
 import { clearHistory, deleteHistoryItem, listHistory, type HistoryItem } from "@/lib/api";
 
