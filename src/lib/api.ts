@@ -44,6 +44,9 @@ export type SearchResult = {
 export type LibraryDocument = {
   documentId: string;
   filename: string;
+  /** User-set display name; falls back to the filename. */
+  title?: string;
+  pinned?: boolean;
   supabaseUrl: string;
   createdAt: string;
   source: string;
@@ -88,15 +91,40 @@ async function backendHeaders(contentType: "json" | "none" = "json"): Promise<He
   return headers;
 }
 
-async function http<T>(path: string, init?: RequestInit): Promise<T> {
+/** Network defaults: fail fast, then retry transient failures with backoff. */
+const REQUEST_TIMEOUT_MS = 120_000;
+const MAX_RETRIES = 2;
+const isRetryableStatus = (s: number) => s === 408 || s === 425 || s === 429 || s >= 500;
+
+async function http<T>(path: string, init?: RequestInit, retries = MAX_RETRIES): Promise<T> {
   const headers = await backendHeaders("json");
   if (init?.headers) new Headers(init.headers).forEach((value, key) => headers.set(key, value));
-  const res = await fetch(`${BASE_URL}${path}`, {
-    headers,
-    ...init,
-  });
-  if (!res.ok) throw new Error(`API ${res.status}: ${await res.text()}`);
-  return res.json();
+
+  for (let attempt = 0; ; attempt++) {
+    const timeout = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
+    try {
+      const res = await fetch(`${BASE_URL}${path}`, { headers, signal: timeout, ...init });
+      if (!res.ok) {
+        const text = await res.text();
+        if (attempt < retries && isRetryableStatus(res.status)) {
+          await sleep(500 * 2 ** attempt);
+          continue;
+        }
+        throw new Error(`API ${res.status}: ${text}`);
+      }
+      return (await res.json()) as T;
+    } catch (e) {
+      const err = e as Error;
+      const aborted = err.name === "AbortError" || err.name === "TimeoutError";
+      const networkish = err.name === "TypeError";
+      if (attempt < retries && (aborted || networkish) && !init?.signal) {
+        await sleep(500 * 2 ** attempt);
+        continue;
+      }
+      if (aborted && !init?.signal) throw new Error("The request timed out. Please try again.");
+      throw err;
+    }
+  }
 }
 
 // ---------- MOCK DATA ----------
