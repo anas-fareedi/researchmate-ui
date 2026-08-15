@@ -77,8 +77,10 @@ export type Database = {
           document_id: string
           filename: string
           id: string
+          pinned: boolean
           source: string | null
           supabase_url: string | null
+          title: string | null
           user_id: string
         }
         Insert: {
@@ -86,8 +88,10 @@ export type Database = {
           document_id: string
           filename: string
           id?: string
+          pinned?: boolean
           source?: string | null
           supabase_url?: string | null
+          title?: string | null
           user_id: string
         }
         Update: {
@@ -95,8 +99,10 @@ export type Database = {
           document_id?: string
           filename?: string
           id?: string
+          pinned?: boolean
           source?: string | null
           supabase_url?: string | null
+          title?: string | null
           user_id?: string
         }
         Relationships: []
