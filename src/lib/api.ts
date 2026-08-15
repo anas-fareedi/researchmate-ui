@@ -581,7 +581,7 @@ export async function uploadPdf(
 export function libraryDocToResult(d: LibraryDocument): SearchResult {
   const result: SearchResult = {
     id: d.documentId,
-    title: d.filename,
+    title: d.title || d.filename,
     summary: "Document from your library. Ask any question below.",
     confidence: 100,
     tags: ["Library"],
