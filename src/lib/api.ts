@@ -44,6 +44,9 @@ export type SearchResult = {
 export type LibraryDocument = {
   documentId: string;
   filename: string;
+  /** User-set display name; falls back to the filename. */
+  title?: string;
+  pinned?: boolean;
   supabaseUrl: string;
   createdAt: string;
   source: string;
@@ -88,15 +91,40 @@ async function backendHeaders(contentType: "json" | "none" = "json"): Promise<He
   return headers;
 }
 
-async function http<T>(path: string, init?: RequestInit): Promise<T> {
+/** Network defaults: fail fast, then retry transient failures with backoff. */
+const REQUEST_TIMEOUT_MS = 120_000;
+const MAX_RETRIES = 2;
+const isRetryableStatus = (s: number) => s === 408 || s === 425 || s === 429 || s >= 500;
+
+async function http<T>(path: string, init?: RequestInit, retries = MAX_RETRIES): Promise<T> {
   const headers = await backendHeaders("json");
   if (init?.headers) new Headers(init.headers).forEach((value, key) => headers.set(key, value));
-  const res = await fetch(`${BASE_URL}${path}`, {
-    headers,
-    ...init,
-  });
-  if (!res.ok) throw new Error(`API ${res.status}: ${await res.text()}`);
-  return res.json();
+
+  for (let attempt = 0; ; attempt++) {
+    const timeout = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
+    try {
+      const res = await fetch(`${BASE_URL}${path}`, { headers, signal: timeout, ...init });
+      if (!res.ok) {
+        const text = await res.text();
+        if (attempt < retries && isRetryableStatus(res.status)) {
+          await sleep(500 * 2 ** attempt);
+          continue;
+        }
+        throw new Error(`API ${res.status}: ${text}`);
+      }
+      return (await res.json()) as T;
+    } catch (e) {
+      const err = e as Error;
+      const aborted = err.name === "AbortError" || err.name === "TimeoutError";
+      const networkish = err.name === "TypeError";
+      if (attempt < retries && (aborted || networkish) && !init?.signal) {
+        await sleep(500 * 2 ** attempt);
+        continue;
+      }
+      if (aborted && !init?.signal) throw new Error("The request timed out. Please try again.");
+      throw err;
+    }
+  }
 }
 
 // ---------- MOCK DATA ----------
@@ -177,7 +205,7 @@ type ResearchResponse = {
 // In-memory cache so getDocument / askQuestion can find a previously fetched result.
 const docCache = new Map<string, SearchResult>();
 
-function deriveTags(text: string): string[] {
+export function deriveTags(text: string): string[] {
   const stop = new Set([
     "the","and","for","with","that","this","from","into","their","there","which","about",
     "have","has","are","was","were","but","not","can","will","also","such","more","than",
@@ -280,7 +308,7 @@ export async function fetchPdfBlobUrl(filename: string, documentId?: string): Pr
  * same query reuse the first run instead of generating a second identical PDF.
  */
 const researchRuns = new Map<string, Promise<SearchResult[]>>();
-const normalizeQuery = (q: string) => q.toLowerCase().replace(/\s+/g, " ").trim();
+export const normalizeQuery = (q: string) => q.toLowerCase().replace(/\s+/g, " ").trim();
 
 export async function searchDocuments(query: string): Promise<SearchResult[]> {
   const parsed = searchQuerySchema.safeParse(query);
@@ -340,7 +368,7 @@ export function primeDocCache(docs: SearchResult[]) {
 
 
 
-export async function getDocument(id: string): Promise<SearchResult> {
+async function getDocument(id: string): Promise<SearchResult> {
   const cached = docCache.get(id);
   if (cached) return cached;
   const doc = MOCK_DOCS.find((d) => d.id === id);
@@ -365,17 +393,47 @@ export async function listDocuments(limit = 50): Promise<LibraryDocument[]> {
   if (!userRes.user) return [];
   const { data, error } = await supabase
     .from("user_documents")
-    .select("document_id, filename, supabase_url, source, created_at")
+    .select("document_id, filename, title, pinned, supabase_url, source, created_at")
+    .order("pinned", { ascending: false })
     .order("created_at", { ascending: false })
     .limit(limit);
   if (error) throw error;
   return (data ?? []).map((d) => ({
     documentId: d.document_id,
     filename: d.filename,
+    title: d.title ?? undefined,
+    pinned: !!d.pinned,
     supabaseUrl: d.supabase_url ?? "",
     createdAt: d.created_at ?? "",
     source: d.source ?? "upload",
   }));
+}
+
+export const documentTitleSchema = z
+  .string()
+  .trim()
+  .min(1, "Name cannot be empty")
+  .max(120, "Name must be 120 characters or fewer");
+
+/** Give a library document a custom display name. */
+export async function renameDocument(documentId: string, title: string): Promise<string> {
+  const parsed = documentTitleSchema.safeParse(title);
+  if (!parsed.success) throw new Error(parsed.error.issues[0].message);
+  const { error } = await supabase
+    .from("user_documents")
+    .update({ title: parsed.data })
+    .eq("document_id", documentId);
+  if (error) throw error;
+  return parsed.data;
+}
+
+/** Pin or unpin a library document so it sorts to the top. */
+export async function setDocumentPinned(documentId: string, pinned: boolean): Promise<void> {
+  const { error } = await supabase
+    .from("user_documents")
+    .update({ pinned })
+    .eq("document_id", documentId);
+  if (error) throw error;
 }
 
 
@@ -523,7 +581,7 @@ export async function uploadPdf(
 export function libraryDocToResult(d: LibraryDocument): SearchResult {
   const result: SearchResult = {
     id: d.documentId,
-    title: d.filename,
+    title: d.title || d.filename,
     summary: "Document from your library. Ask any question below.",
     confidence: 100,
     tags: ["Library"],
