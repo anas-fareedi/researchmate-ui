@@ -205,7 +205,7 @@ type ResearchResponse = {
 // In-memory cache so getDocument / askQuestion can find a previously fetched result.
 const docCache = new Map<string, SearchResult>();
 
-function deriveTags(text: string): string[] {
+export function deriveTags(text: string): string[] {
   const stop = new Set([
     "the","and","for","with","that","this","from","into","their","there","which","about",
     "have","has","are","was","were","but","not","can","will","also","such","more","than",
@@ -308,7 +308,7 @@ export async function fetchPdfBlobUrl(filename: string, documentId?: string): Pr
  * same query reuse the first run instead of generating a second identical PDF.
  */
 const researchRuns = new Map<string, Promise<SearchResult[]>>();
-const normalizeQuery = (q: string) => q.toLowerCase().replace(/\s+/g, " ").trim();
+export const normalizeQuery = (q: string) => q.toLowerCase().replace(/\s+/g, " ").trim();
 
 export async function searchDocuments(query: string): Promise<SearchResult[]> {
   const parsed = searchQuerySchema.safeParse(query);
@@ -393,17 +393,47 @@ export async function listDocuments(limit = 50): Promise<LibraryDocument[]> {
   if (!userRes.user) return [];
   const { data, error } = await supabase
     .from("user_documents")
-    .select("document_id, filename, supabase_url, source, created_at")
+    .select("document_id, filename, title, pinned, supabase_url, source, created_at")
+    .order("pinned", { ascending: false })
     .order("created_at", { ascending: false })
     .limit(limit);
   if (error) throw error;
   return (data ?? []).map((d) => ({
     documentId: d.document_id,
     filename: d.filename,
+    title: d.title ?? undefined,
+    pinned: !!d.pinned,
     supabaseUrl: d.supabase_url ?? "",
     createdAt: d.created_at ?? "",
     source: d.source ?? "upload",
   }));
+}
+
+export const documentTitleSchema = z
+  .string()
+  .trim()
+  .min(1, "Name cannot be empty")
+  .max(120, "Name must be 120 characters or fewer");
+
+/** Give a library document a custom display name. */
+export async function renameDocument(documentId: string, title: string): Promise<string> {
+  const parsed = documentTitleSchema.safeParse(title);
+  if (!parsed.success) throw new Error(parsed.error.issues[0].message);
+  const { error } = await supabase
+    .from("user_documents")
+    .update({ title: parsed.data })
+    .eq("document_id", documentId);
+  if (error) throw error;
+  return parsed.data;
+}
+
+/** Pin or unpin a library document so it sorts to the top. */
+export async function setDocumentPinned(documentId: string, pinned: boolean): Promise<void> {
+  const { error } = await supabase
+    .from("user_documents")
+    .update({ pinned })
+    .eq("document_id", documentId);
+  if (error) throw error;
 }
 
 
