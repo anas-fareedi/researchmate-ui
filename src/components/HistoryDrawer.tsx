@@ -34,13 +34,22 @@ function groupByDate(items: HistoryItem[]) {
 
 export function HistoryDrawer({ open, onOpenChange, onSelect, refreshKey }: Props) {
   const [items, setItems] = useState<HistoryItem[]>([]);
+  const [filter, setFilter] = useState("");
 
   useEffect(() => {
     if (!open) return;
-    listHistory().then(setItems);
+    listHistory()
+      .then(setItems)
+      .catch((e: Error) => toast.error("Couldn't load history", { description: e.message }));
   }, [open, refreshKey]);
 
-  const grouped = groupByDate(items);
+  const filtered = useMemo(() => {
+    const q = filter.trim().toLowerCase();
+    if (!q) return items;
+    return items.filter((it) => it.query.toLowerCase().includes(q));
+  }, [items, filter]);
+
+  const grouped = groupByDate(filtered);
 
   const remove = async (id: string) => {
     await deleteHistoryItem(id);
