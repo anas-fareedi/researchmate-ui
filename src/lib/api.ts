@@ -368,7 +368,7 @@ export function primeDocCache(docs: SearchResult[]) {
 
 
 
-export async function getDocument(id: string): Promise<SearchResult> {
+async function getDocument(id: string): Promise<SearchResult> {
   const cached = docCache.get(id);
   if (cached) return cached;
   const doc = MOCK_DOCS.find((d) => d.id === id);
