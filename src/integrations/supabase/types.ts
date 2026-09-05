@@ -78,7 +78,10 @@ export type Database = {
           filename: string
           id: string
           pinned: boolean
+          research_status: string
+          run_hash: string | null
           source: string | null
+          storage_path: string | null
           supabase_url: string | null
           title: string | null
           user_id: string
@@ -89,7 +92,10 @@ export type Database = {
           filename: string
           id?: string
           pinned?: boolean
+          research_status?: string
+          run_hash?: string | null
           source?: string | null
+          storage_path?: string | null
           supabase_url?: string | null
           title?: string | null
           user_id: string
@@ -100,7 +106,10 @@ export type Database = {
           filename?: string
           id?: string
           pinned?: boolean
+          research_status?: string
+          run_hash?: string | null
           source?: string | null
+          storage_path?: string | null
           supabase_url?: string | null
           title?: string | null
           user_id?: string
