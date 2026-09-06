@@ -1,0 +1,5 @@
+- [ ] Persist uploaded and generated PDFs in the private research-pdfs bucket.
+- [ ] Add stable query-plus-parameter run de-duplication and research status updates.
+- [ ] Add cancellable Q&A retries with exponential backoff.
+- [ ] Add inline library PDF thumbnails and status labels.
+- [ ] Verify with tests and a production build.
