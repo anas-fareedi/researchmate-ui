@@ -38,6 +38,8 @@ export type SearchResult = {
   /** Server-side path returned by /research; required for /qa on research docs. */
   pdfPath?: string;
   filename?: string;
+  storagePath?: string;
+  researchStatus?: "researching" | "completed" | "failed";
   source?: "research" | "upload" | "library";
 };
 
@@ -48,6 +50,9 @@ export type LibraryDocument = {
   title?: string;
   pinned?: boolean;
   supabaseUrl: string;
+  storagePath?: string;
+  researchStatus: "researching" | "completed" | "failed";
+  runHash?: string;
   createdAt: string;
   source: string;
 };
@@ -261,14 +266,52 @@ export class PdfUnavailableError extends Error {
   }
 }
 
+const STORAGE_BUCKET = "research-pdfs";
+
+const safeStorageName = (filename: string) =>
+  filename.replace(/[^a-zA-Z0-9._-]+/g, "-").replace(/^-+|-+$/g, "") || "document.pdf";
+
+async function persistPdfToStorage(userId: string, documentId: string, filename: string, file: Blob) {
+  const storagePath = `${userId}/${documentId}/${safeStorageName(filename)}`;
+  const { error } = await supabase.storage.from(STORAGE_BUCKET).upload(storagePath, file, {
+    contentType: "application/pdf",
+    upsert: true,
+  });
+  if (error) throw error;
+  return storagePath;
+}
+
+async function createPdfObjectUrl(storagePath: string) {
+  const { data, error } = await supabase.storage
+    .from(STORAGE_BUCKET)
+    .createSignedUrl(storagePath, 60 * 60);
+  if (error || !data?.signedUrl) throw error ?? new Error("Could not create a PDF access link");
+  const response = await fetch(data.signedUrl);
+  if (!response.ok) throw new Error(`PDF storage returned HTTP ${response.status}`);
+  return URL.createObjectURL(await response.blob());
+}
+
 /**
  * Fetch a PDF from the backend through the authed proxy and return a blob URL.
  * Uploaded PDFs are stored on the backend as `{document_id}_{filename}`, while
  * generated research PDFs use the bare filename — try both.
  */
-export async function fetchPdfBlobUrl(filename: string, documentId?: string): Promise<string> {
+export async function fetchPdfBlobUrl(
+  filename: string,
+  documentId?: string,
+  storagePath?: string,
+): Promise<string> {
   if (documentId && localPdfBlobs.has(documentId)) {
-    return URL.createObjectURL(localPdfBlobs.get(documentId)!);
+    const blob = localPdfBlobs.get(documentId);
+    if (blob) return URL.createObjectURL(blob);
+  }
+  if (storagePath) {
+    try {
+      return await createPdfObjectUrl(storagePath);
+    } catch {
+      // A missing storage object can happen after a failed migration or manual cleanup.
+      // Continue to the temporary research-server fallback below.
+    }
   }
   if (!BASE_URL) throw new Error("Backend not configured");
   const headers = await backendHeaders("none");
@@ -310,15 +353,32 @@ export async function fetchPdfBlobUrl(filename: string, documentId?: string): Pr
 const researchRuns = new Map<string, Promise<SearchResult[]>>();
 export const normalizeQuery = (q: string) => q.toLowerCase().replace(/\s+/g, " ").trim();
 
-export async function searchDocuments(query: string): Promise<SearchResult[]> {
+export type ResearchParameters = {
+  model?: string;
+};
+
+export async function stableRunHash(query: string, parameters: ResearchParameters = {}) {
+  const canonical = JSON.stringify({
+    query: normalizeQuery(query),
+    parameters: Object.fromEntries(
+      Object.entries(parameters)
+        .filter(([, value]) => value !== undefined && value !== "")
+        .sort(([a], [b]) => a.localeCompare(b)),
+    ),
+  });
+  const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(canonical));
+  return Array.from(new Uint8Array(bytes), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+export async function searchDocuments(query: string, parameters: ResearchParameters = {}): Promise<SearchResult[]> {
   const parsed = searchQuerySchema.safeParse(query);
   if (!parsed.success) throw new Error(parsed.error.issues[0].message);
   const q = parsed.data;
-  const key = normalizeQuery(q);
+  const key = await stableRunHash(q, parameters);
   const existing = researchRuns.get(key);
   if (existing) return existing;
 
-  const run = runSearch(q).catch((e) => {
+  const run = runSearch(q, parameters, key).catch((e) => {
     researchRuns.delete(key); // let the user retry after a failure
     throw e;
   });
@@ -326,13 +386,92 @@ export async function searchDocuments(query: string): Promise<SearchResult[]> {
   return run;
 }
 
-async function runSearch(q: string): Promise<SearchResult[]> {
+async function findStoredRun(runHash: string): Promise<SearchResult[] | null> {
+  const { data: userRes } = await supabase.auth.getUser();
+  const userId = userRes.user?.id;
+  if (!userId) return null;
+  const { data, error } = await supabase
+    .from("user_documents")
+    .select("document_id, filename, title, pinned, supabase_url, storage_path, source, research_status, run_hash, created_at")
+    .eq("user_id", userId)
+    .eq("run_hash", runHash)
+    .maybeSingle();
+  if (error) throw error;
+  if (!data || data.research_status !== "completed") return null;
+  return [libraryDocToResult({
+    documentId: data.document_id,
+    filename: data.filename,
+    title: data.title ?? undefined,
+    pinned: !!data.pinned,
+    supabaseUrl: data.supabase_url ?? "",
+    storagePath: data.storage_path ?? undefined,
+    researchStatus: data.research_status,
+    runHash: data.run_hash ?? undefined,
+    createdAt: data.created_at ?? "",
+    source: data.source ?? "research",
+  })];
+}
+
+async function runSearch(q: string, parameters: ResearchParameters, runHash: string): Promise<SearchResult[]> {
+  const stored = await findStoredRun(runHash);
+  if (stored) return stored;
+
   if (BASE_URL) {
+    const { data: userRes } = await supabase.auth.getUser();
+    const userId = userRes.user?.id;
+    const reservationId = `research-${runHash.slice(0, 32)}`;
+    if (userId) {
+      const { data: existing } = await supabase
+        .from("user_documents")
+        .select("document_id, filename, title, pinned, supabase_url, storage_path, source, research_status, run_hash, created_at")
+        .eq("user_id", userId)
+        .eq("run_hash", runHash)
+        .maybeSingle();
+      if (existing?.research_status === "completed") {
+        return [libraryDocToResult({
+          documentId: existing.document_id,
+          filename: existing.filename,
+          title: existing.title ?? undefined,
+          pinned: !!existing.pinned,
+          supabaseUrl: existing.supabase_url ?? "",
+          storagePath: existing.storage_path ?? undefined,
+          researchStatus: existing.research_status,
+          runHash: existing.run_hash ?? undefined,
+          createdAt: existing.created_at ?? "",
+          source: existing.source ?? "research",
+        })];
+      }
+      if (!existing) {
+        await supabase.from("user_documents").insert({
+          user_id: userId,
+          document_id: reservationId,
+          filename: `${reservationId}.pdf`,
+          title: q,
+          source: "research",
+          run_hash: runHash,
+          research_status: "researching",
+        });
+      }
+    }
     const raw = await http<ResearchResponse>(`/research`, {
       method: "POST",
-      body: JSON.stringify({ query: q }),
+      body: JSON.stringify({ query: q, ...parameters, run_hash: runHash }),
     });
     const mapped = mapResearch(q, raw);
+    let storagePath: string | undefined;
+    if (userId && mapped.filename) {
+      try {
+        const temporaryUrl = await fetchPdfBlobUrl(mapped.filename, mapped.id);
+        const pdfResponse = await fetch(temporaryUrl);
+        if (!pdfResponse.ok) throw new Error(`PDF download returned HTTP ${pdfResponse.status}`);
+        storagePath = await persistPdfToStorage(userId, mapped.id, mapped.filename, await pdfResponse.blob());
+        URL.revokeObjectURL(temporaryUrl);
+      } catch (storageError) {
+        console.warn("Research PDF could not be copied to durable storage:", (storageError as Error).message);
+      }
+    }
+    mapped.storagePath = storagePath;
+    mapped.researchStatus = storagePath ? "completed" : "failed";
     docCache.set(mapped.id, mapped);
     // Record research PDF ownership so it shows up in the user's Generated library.
     try {
@@ -345,13 +484,23 @@ async function runSearch(q: string): Promise<SearchResult[]> {
             document_id: mapped.id,
             filename: mapped.filename,
             supabase_url: mapped.pdfUrl || null,
+            storage_path: storagePath ?? null,
             source: "research",
+            run_hash: runHash,
+            research_status: mapped.researchStatus,
           },
           { onConflict: "user_id,document_id" },
         );
       }
     } catch (e) {
       console.warn("Couldn't record research document to library:", (e as Error).message);
+    }
+    if (userId) {
+      await supabase
+        .from("user_documents")
+        .delete()
+        .eq("user_id", userId)
+        .eq("document_id", reservationId);
     }
     return [mapped];
   }
@@ -404,6 +553,9 @@ export async function listDocuments(limit = 50): Promise<LibraryDocument[]> {
     title: d.title ?? undefined,
     pinned: !!d.pinned,
     supabaseUrl: d.supabase_url ?? "",
+    storagePath: d.storage_path ?? undefined,
+    researchStatus: d.research_status ?? "completed",
+    runHash: d.run_hash ?? undefined,
     createdAt: d.created_at ?? "",
     source: d.source ?? "upload",
   }));
@@ -549,7 +701,9 @@ export async function uploadPdf(
       document_id: data.document_id,
       filename: data.filename,
       supabase_url: data.supabase_url ?? null,
+      storage_path: await persistPdfToStorage(userId, data.document_id, data.filename, file),
       source: data.source ?? "upload",
+      research_status: "completed",
     },
     { onConflict: "user_id,document_id" },
   );
@@ -566,6 +720,12 @@ export async function uploadPdf(
     confidence: 100,
     tags: ["Uploaded"],
     pdfUrl: data.supabase_url ?? "",
+    storagePath: (await supabase
+      .from("user_documents")
+      .select("storage_path")
+      .eq("user_id", userId)
+      .eq("document_id", data.document_id)
+      .maybeSingle()).data?.storage_path ?? undefined,
     pdfPath: data.local_path ?? undefined,
     filename: data.filename,
     source: "upload",
@@ -587,6 +747,8 @@ export function libraryDocToResult(d: LibraryDocument): SearchResult {
     tags: ["Library"],
     pdfUrl: d.supabaseUrl,
     filename: d.filename,
+    storagePath: d.storagePath,
+    researchStatus: d.researchStatus,
     source: "library",
   };
   docCache.set(result.id, result);
