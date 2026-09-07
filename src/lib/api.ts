@@ -57,6 +57,11 @@ export type LibraryDocument = {
   source: string;
 };
 
+type ResearchStatus = NonNullable<LibraryDocument["researchStatus"]>;
+
+const researchStatus = (value: string | null | undefined): ResearchStatus =>
+  value === "researching" || value === "failed" ? value : "completed";
+
 export type ChatMessage = {
   id: string;
   role: "user" | "assistant";
@@ -405,11 +410,40 @@ async function findStoredRun(runHash: string): Promise<SearchResult[] | null> {
     pinned: !!data.pinned,
     supabaseUrl: data.supabase_url ?? "",
     storagePath: data.storage_path ?? undefined,
-    researchStatus: data.research_status,
+    researchStatus: researchStatus(data.research_status),
     runHash: data.run_hash ?? undefined,
     createdAt: data.created_at ?? "",
     source: data.source ?? "research",
   })];
+}
+
+async function waitForStoredRun(runHash: string, userId: string): Promise<SearchResult[] | null> {
+  for (let attempt = 0; attempt < 10; attempt++) {
+    await sleep(500 * Math.min(2, attempt + 1));
+    const { data, error } = await supabase
+      .from("user_documents")
+      .select("document_id, filename, title, pinned, supabase_url, storage_path, source, research_status, run_hash, created_at")
+      .eq("user_id", userId)
+      .eq("run_hash", runHash)
+      .maybeSingle();
+    if (error) throw error;
+    if (data?.research_status === "completed") {
+      return [libraryDocToResult({
+        documentId: data.document_id,
+        filename: data.filename,
+        title: data.title ?? undefined,
+        pinned: !!data.pinned,
+        supabaseUrl: data.supabase_url ?? "",
+        storagePath: data.storage_path ?? undefined,
+        researchStatus: researchStatus(data.research_status),
+        runHash: data.run_hash ?? undefined,
+        createdAt: data.created_at ?? "",
+        source: data.source ?? "research",
+      })];
+    }
+    if (data?.research_status === "failed") return null;
+  }
+  throw new Error("This research run is still in progress. Please refresh your library shortly.");
 }
 
 async function runSearch(q: string, parameters: ResearchParameters, runHash: string): Promise<SearchResult[]> {
@@ -436,7 +470,7 @@ async function runSearch(q: string, parameters: ResearchParameters, runHash: str
           pinned: !!existing.pinned,
           supabaseUrl: existing.supabase_url ?? "",
           storagePath: existing.storage_path ?? undefined,
-          researchStatus: existing.research_status,
+          researchStatus: researchStatus(existing.research_status),
           runHash: existing.run_hash ?? undefined,
           createdAt: existing.created_at ?? "",
           source: existing.source ?? "research",
@@ -563,7 +597,7 @@ export async function listDocuments(limit = 50): Promise<LibraryDocument[]> {
     pinned: !!d.pinned,
     supabaseUrl: d.supabase_url ?? "",
     storagePath: d.storage_path ?? undefined,
-    researchStatus: d.research_status ?? "completed",
+    researchStatus: researchStatus(d.research_status),
     runHash: d.run_hash ?? undefined,
     createdAt: d.created_at ?? "",
     source: d.source ?? "upload",
