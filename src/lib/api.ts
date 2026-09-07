@@ -57,6 +57,11 @@ export type LibraryDocument = {
   source: string;
 };
 
+type ResearchStatus = NonNullable<LibraryDocument["researchStatus"]>;
+
+const researchStatus = (value: string | null | undefined): ResearchStatus =>
+  value === "researching" || value === "failed" ? value : "completed";
+
 export type ChatMessage = {
   id: string;
   role: "user" | "assistant";
@@ -405,11 +410,40 @@ async function findStoredRun(runHash: string): Promise<SearchResult[] | null> {
     pinned: !!data.pinned,
     supabaseUrl: data.supabase_url ?? "",
     storagePath: data.storage_path ?? undefined,
-    researchStatus: data.research_status,
+    researchStatus: researchStatus(data.research_status),
     runHash: data.run_hash ?? undefined,
     createdAt: data.created_at ?? "",
     source: data.source ?? "research",
   })];
+}
+
+async function waitForStoredRun(runHash: string, userId: string): Promise<SearchResult[] | null> {
+  for (let attempt = 0; attempt < 10; attempt++) {
+    await sleep(500 * Math.min(2, attempt + 1));
+    const { data, error } = await supabase
+      .from("user_documents")
+      .select("document_id, filename, title, pinned, supabase_url, storage_path, source, research_status, run_hash, created_at")
+      .eq("user_id", userId)
+      .eq("run_hash", runHash)
+      .maybeSingle();
+    if (error) throw error;
+    if (data?.research_status === "completed") {
+      return [libraryDocToResult({
+        documentId: data.document_id,
+        filename: data.filename,
+        title: data.title ?? undefined,
+        pinned: !!data.pinned,
+        supabaseUrl: data.supabase_url ?? "",
+        storagePath: data.storage_path ?? undefined,
+        researchStatus: researchStatus(data.research_status),
+        runHash: data.run_hash ?? undefined,
+        createdAt: data.created_at ?? "",
+        source: data.source ?? "research",
+      })];
+    }
+    if (data?.research_status === "failed") return null;
+  }
+  throw new Error("This research run is still in progress. Please refresh your library shortly.");
 }
 
 async function runSearch(q: string, parameters: ResearchParameters, runHash: string): Promise<SearchResult[]> {
@@ -421,12 +455,13 @@ async function runSearch(q: string, parameters: ResearchParameters, runHash: str
     const userId = userRes.user?.id;
     const reservationId = `research-${runHash.slice(0, 32)}`;
     if (userId) {
-      const { data: existing } = await supabase
+      const { data: existing, error: existingError } = await supabase
         .from("user_documents")
         .select("document_id, filename, title, pinned, supabase_url, storage_path, source, research_status, run_hash, created_at")
         .eq("user_id", userId)
         .eq("run_hash", runHash)
         .maybeSingle();
+      if (existingError) throw existingError;
       if (existing?.research_status === "completed") {
         return [libraryDocToResult({
           documentId: existing.document_id,
@@ -435,14 +470,14 @@ async function runSearch(q: string, parameters: ResearchParameters, runHash: str
           pinned: !!existing.pinned,
           supabaseUrl: existing.supabase_url ?? "",
           storagePath: existing.storage_path ?? undefined,
-          researchStatus: existing.research_status,
+          researchStatus: researchStatus(existing.research_status),
           runHash: existing.run_hash ?? undefined,
           createdAt: existing.created_at ?? "",
           source: existing.source ?? "research",
         })];
       }
       if (!existing) {
-        await supabase.from("user_documents").insert({
+        const { error: reservationError } = await supabase.from("user_documents").insert({
           user_id: userId,
           document_id: reservationId,
           filename: `${reservationId}.pdf`,
@@ -451,6 +486,14 @@ async function runSearch(q: string, parameters: ResearchParameters, runHash: str
           run_hash: runHash,
           research_status: "researching",
         });
+        // A second tab/device may have reserved this exact run between the
+        // lookup and insert. The unique run index makes that safe; wait for
+        // the owner to finish instead of starting a duplicate backend job.
+        if (reservationError && reservationError.code !== "23505") throw reservationError;
+        if (reservationError?.code === "23505") {
+          const completed = await waitForStoredRun(runHash, userId);
+          if (completed) return completed;
+        }
       }
     }
     const raw = await http<ResearchResponse>(`/research`, {
@@ -542,7 +585,7 @@ export async function listDocuments(limit = 50): Promise<LibraryDocument[]> {
   if (!userRes.user) return [];
   const { data, error } = await supabase
     .from("user_documents")
-    .select("document_id, filename, title, pinned, supabase_url, source, created_at")
+    .select("document_id, filename, title, pinned, supabase_url, storage_path, source, research_status, run_hash, created_at")
     .order("pinned", { ascending: false })
     .order("created_at", { ascending: false })
     .limit(limit);
@@ -554,7 +597,7 @@ export async function listDocuments(limit = 50): Promise<LibraryDocument[]> {
     pinned: !!d.pinned,
     supabaseUrl: d.supabase_url ?? "",
     storagePath: d.storage_path ?? undefined,
-    researchStatus: d.research_status ?? "completed",
+    researchStatus: researchStatus(d.research_status),
     runHash: d.run_hash ?? undefined,
     createdAt: d.created_at ?? "",
     source: d.source ?? "upload",
@@ -865,6 +908,27 @@ export class StreamAbortedError extends Error {
   }
 }
 
+class ApiResponseError extends Error {
+  constructor(readonly status: number, message: string) {
+    super(message);
+    this.name = "ApiResponseError";
+  }
+}
+
+const sleepWithSignal = (ms: number, signal?: AbortSignal) =>
+  new Promise<void>((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new StreamAbortedError());
+      return;
+    }
+    const timer = window.setTimeout(resolve, ms);
+    const onAbort = () => {
+      window.clearTimeout(timer);
+      reject(new StreamAbortedError());
+    };
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
+
 /** Extract answer text out of one streamed JSON payload, whatever the shape. */
 function pickDelta(payload: unknown): string {
   if (typeof payload === "string") return payload;
@@ -905,7 +969,7 @@ async function simulateStream(text: string, opts?: StreamOptions): Promise<strin
  * responses — falling back to a simulated reveal when the backend answers in
  * one shot, so the UI always shows partial tokens in real time.
  */
-export async function askQuestionStream(
+async function askQuestionStreamAttempt(
   docId: string,
   question: string,
   _history: ChatMessage[],
@@ -949,7 +1013,7 @@ export async function askQuestionStream(
         "The research server no longer has this document (its temporary storage was cleared). Please upload the PDF again to continue asking questions.",
       );
     }
-    throw new Error(`API ${res.status}: ${text}`);
+    throw new ApiResponseError(res.status, `API ${res.status}: ${text}`);
   }
 
 
@@ -962,7 +1026,8 @@ export async function askQuestionStream(
     return finish(await simulateStream(text, opts));
   }
 
-  const reader = res.body!.getReader();
+  if (!res.body) throw new Error("The answer stream was empty");
+  const reader = res.body.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
   let full = "";
@@ -1028,4 +1093,28 @@ export async function askQuestionStream(
   if (!full && buffer) full = buffer;
   if (!sawToken && full) await simulateStream(full, opts);
   return finish(full);
+}
+
+/** Retry transient Q&A failures without retrying a user cancellation. */
+export async function askQuestionStream(
+  docId: string,
+  question: string,
+  history: ChatMessage[],
+  opts?: StreamOptions,
+): Promise<ChatMessage> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await askQuestionStreamAttempt(docId, question, history, opts);
+    } catch (error) {
+      if (error instanceof StreamAbortedError || opts?.signal?.aborted) {
+        throw new StreamAbortedError();
+      }
+      const retryable =
+        (error instanceof ApiResponseError && isRetryableStatus(error.status)) ||
+        error instanceof TypeError ||
+        (error as Error).name === "TimeoutError";
+      if (!retryable || attempt >= 2) throw error;
+      await sleepWithSignal(600 * 2 ** attempt, opts?.signal);
+    }
+  }
 }
