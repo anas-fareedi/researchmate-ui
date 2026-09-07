@@ -17,7 +17,9 @@ import { useEffect, useMemo, useState } from "react";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
+import { LibraryPdfThumbnail } from "@/components/LibraryPdfThumbnail";
 import {
   clearLibrary,
   deleteDocument,
@@ -193,18 +195,22 @@ export function LibraryDrawer({ open, onOpenChange, onSelect, refreshKey }: Prop
                       onSelect(libraryDocToResult(d));
                       onOpenChange(false);
                     }}
-                    className="flex-1 text-left px-3 py-2.5 min-w-0"
+                    className="flex-1 text-left px-2 py-2.5 min-w-0 flex items-center gap-2.5"
                   >
+                    <LibraryPdfThumbnail doc={d} />
                     <div className="flex items-center gap-2">
                       {d.pinned ? (
                         <Pin className="w-3.5 h-3.5 text-primary shrink-0" />
                       ) : (
                         <FileText className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
                       )}
-                      <span className="text-sm font-medium truncate">{displayName(d)}</span>
+                       <span className="text-sm font-medium truncate">{displayName(d)}</span>
                     </div>
-                    <div className="text-xs text-muted-foreground mt-0.5 pl-[1.375rem] truncate">
-                      {d.createdAt ? new Date(d.createdAt).toLocaleString() : d.source}
+                    <div className="min-w-0 flex-1">
+                      <div className="text-xs text-muted-foreground mt-0.5 truncate">
+                        {d.createdAt ? new Date(d.createdAt).toLocaleString() : d.source}
+                      </div>
+                      <StatusBadge status={d.researchStatus} />
                     </div>
                   </button>
                   <Button
@@ -302,5 +308,18 @@ export function LibraryDrawer({ open, onOpenChange, onSelect, refreshKey }: Prop
         </Tabs>
       </SheetContent>
     </Sheet>
+  );
+}
+
+function StatusBadge({ status }: { status: LibraryDocument["researchStatus"] }) {
+  const config = {
+    researching: { label: "Researching", variant: "secondary" as const },
+    completed: { label: "Ready", variant: "outline" as const },
+    failed: { label: "Failed", variant: "destructive" as const },
+  }[status];
+  return (
+    <Badge variant={config.variant} className="mt-1 px-1.5 py-0 text-[10px] font-medium">
+      {config.label}
+    </Badge>
   );
 }
