@@ -454,6 +454,7 @@ async function runSearch(q: string, parameters: ResearchParameters, runHash: str
     const { data: userRes } = await supabase.auth.getUser();
     const userId = userRes.user?.id;
     const reservationId = `research-${runHash.slice(0, 32)}`;
+    let reserved = false;
     if (userId) {
       const { data: existing, error: existingError } = await supabase
         .from("user_documents")
@@ -476,6 +477,11 @@ async function runSearch(q: string, parameters: ResearchParameters, runHash: str
           source: existing.source ?? "research",
         })];
       }
+      if (existing?.research_status === "researching") {
+        const completed = await waitForStoredRun(runHash, userId);
+        if (completed) return completed;
+        throw new Error("This research run failed before it could be saved. Please try again.");
+      }
       if (!existing) {
         const { error: reservationError } = await supabase.from("user_documents").insert({
           user_id: userId,
@@ -489,63 +495,74 @@ async function runSearch(q: string, parameters: ResearchParameters, runHash: str
         // A second tab/device may have reserved this exact run between the
         // lookup and insert. The unique run index makes that safe; wait for
         // the owner to finish instead of starting a duplicate backend job.
+        if (!reservationError) reserved = true;
         if (reservationError && reservationError.code !== "23505") throw reservationError;
         if (reservationError?.code === "23505") {
           const completed = await waitForStoredRun(runHash, userId);
           if (completed) return completed;
+          throw new Error("This research run failed before it could be saved. Please try again.");
         }
       }
     }
-    const raw = await http<ResearchResponse>(`/research`, {
-      method: "POST",
-      body: JSON.stringify({ query: q, ...parameters, run_hash: runHash }),
-    });
-    const mapped = mapResearch(q, raw);
-    let storagePath: string | undefined;
-    if (userId && mapped.filename) {
-      try {
-        const temporaryUrl = await fetchPdfBlobUrl(mapped.filename, mapped.id);
-        const pdfResponse = await fetch(temporaryUrl);
-        if (!pdfResponse.ok) throw new Error(`PDF download returned HTTP ${pdfResponse.status}`);
-        storagePath = await persistPdfToStorage(userId, mapped.id, mapped.filename, await pdfResponse.blob());
-        URL.revokeObjectURL(temporaryUrl);
-      } catch (storageError) {
-        console.warn("Research PDF could not be copied to durable storage:", (storageError as Error).message);
-      }
-    }
-    mapped.storagePath = storagePath;
-    mapped.researchStatus = storagePath ? "completed" : "failed";
-    docCache.set(mapped.id, mapped);
-    // Record research PDF ownership so it shows up in the user's Generated library.
     try {
-      const { data: userRes } = await supabase.auth.getUser();
-      const userId = userRes.user?.id;
-      if (userId && mapped.filename) {
-        await supabase.from("user_documents").upsert(
-          {
-            user_id: userId,
-            document_id: mapped.id,
-            filename: mapped.filename,
-            supabase_url: mapped.pdfUrl || null,
-            storage_path: storagePath ?? null,
-            source: "research",
-            run_hash: runHash,
-            research_status: mapped.researchStatus,
-          },
-          { onConflict: "user_id,document_id" },
-        );
+      const raw = await http<ResearchResponse>(`/research`, {
+        method: "POST",
+        body: JSON.stringify({ query: q, ...parameters, run_hash: runHash }),
+      });
+      const mapped = mapResearch(q, raw);
+      let storagePath: string | undefined;
+      if (userId) {
+        if (!mapped.filename) throw new Error("Research completed without a PDF filename.");
+        const temporaryUrl = await fetchPdfBlobUrl(mapped.filename, mapped.id);
+        try {
+          const pdfResponse = await fetch(temporaryUrl);
+          if (!pdfResponse.ok) throw new Error(`PDF download returned HTTP ${pdfResponse.status}`);
+          storagePath = await persistPdfToStorage(userId, mapped.id, mapped.filename, await pdfResponse.blob());
+        } finally {
+          URL.revokeObjectURL(temporaryUrl);
+        }
       }
-    } catch (e) {
-      console.warn("Couldn't record research document to library:", (e as Error).message);
+      mapped.storagePath = storagePath;
+      mapped.researchStatus = userId && !storagePath ? "failed" : "completed";
+      docCache.set(mapped.id, mapped);
+
+      if (userId && mapped.filename) {
+        const payload = {
+          document_id: mapped.id,
+          filename: mapped.filename,
+          title: mapped.title,
+          supabase_url: mapped.pdfUrl || null,
+          storage_path: storagePath ?? null,
+          source: "research",
+          run_hash: runHash,
+          research_status: mapped.researchStatus,
+        };
+        const result = reserved
+          ? await supabase
+              .from("user_documents")
+              .update(payload)
+              .eq("user_id", userId)
+              .eq("run_hash", runHash)
+          : await supabase.from("user_documents").upsert(
+              { user_id: userId, ...payload },
+              { onConflict: "user_id,document_id" },
+            );
+        if (result.error) throw result.error;
+      }
+      if (userId && !storagePath) {
+        throw new Error("Research completed, but the PDF could not be saved permanently.");
+      }
+      return [mapped];
+    } catch (error) {
+      if (userId && reserved) {
+        await supabase
+          .from("user_documents")
+          .update({ research_status: "failed" })
+          .eq("user_id", userId)
+          .eq("run_hash", runHash);
+      }
+      throw error;
     }
-    if (userId) {
-      await supabase
-        .from("user_documents")
-        .delete()
-        .eq("user_id", userId)
-        .eq("document_id", reservationId);
-    }
-    return [mapped];
   }
   await sleep(500);
   const r = mockSearch(q);
@@ -899,6 +916,8 @@ export type StreamOptions = {
   /** Called when the backend acknowledges and the first byte arrives. */
   onFirstToken?: () => void;
   signal?: AbortSignal;
+  /** Called before a transient retry starts, allowing the UI to clear stale partial text. */
+  onRetry?: (attempt: number) => void;
 };
 
 export class StreamAbortedError extends Error {
@@ -928,6 +947,20 @@ const sleepWithSignal = (ms: number, signal?: AbortSignal) =>
     };
     signal?.addEventListener("abort", onAbort, { once: true });
   });
+
+function createRequestSignal(signal?: AbortSignal): { signal: AbortSignal; cleanup: () => void } {
+  const controller = new AbortController();
+  const timeout = window.setTimeout(() => controller.abort(new Error("Q&A request timed out")), REQUEST_TIMEOUT_MS);
+  const abort = () => controller.abort();
+  signal?.addEventListener("abort", abort, { once: true });
+  return {
+    signal: controller.signal,
+    cleanup: () => {
+      window.clearTimeout(timeout);
+      signal?.removeEventListener("abort", abort);
+    },
+  };
+}
 
 /** Extract answer text out of one streamed JSON payload, whatever the shape. */
 function pickDelta(payload: unknown): string {
@@ -1000,13 +1033,22 @@ async function askQuestionStreamAttempt(
   const headers = await backendHeaders("json");
   headers.set("accept", "text/event-stream, application/json");
 
-  const res = await fetch(`${BASE_URL}/qa`, {
-    method: "POST",
-    headers,
-    body: JSON.stringify(body),
-    signal: opts?.signal,
-  });
+  const request = createRequestSignal(opts?.signal);
+
+  let res: Response;
+  try {
+    res = await fetch(`${BASE_URL}/qa`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify(body),
+      signal: request.signal,
+    });
+  } catch (error) {
+    request.cleanup();
+    throw error;
+  }
   if (!res.ok) {
+    request.cleanup();
     const text = (await res.text()).slice(0, 300);
     if (res.status === 404 || /document not found/i.test(text)) {
       throw new PdfUnavailableError(
@@ -1021,12 +1063,19 @@ async function askQuestionStreamAttempt(
   const streamable = !!res.body && !contentType.includes("application/json");
 
   if (!streamable) {
-    const data = (await res.json()) as { answer?: string; content?: string; text?: string };
-    const text = data.answer ?? data.content ?? data.text ?? "";
-    return finish(await simulateStream(text, opts));
+    try {
+      const data = (await res.json()) as { answer?: string; content?: string; text?: string };
+      const text = data.answer ?? data.content ?? data.text ?? "";
+      return finish(await simulateStream(text, opts));
+    } finally {
+      request.cleanup();
+    }
   }
 
-  if (!res.body) throw new Error("The answer stream was empty");
+  if (!res.body) {
+    request.cleanup();
+    throw new Error("The answer stream was empty");
+  }
   const reader = res.body.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
@@ -1082,6 +1131,7 @@ async function askQuestionStreamAttempt(
     if ((e as Error).name === "AbortError") throw new StreamAbortedError();
     if (!full) throw e;
   } finally {
+    request.cleanup();
     try {
       reader.releaseLock();
     } catch {
@@ -1114,6 +1164,7 @@ export async function askQuestionStream(
         error instanceof TypeError ||
         (error as Error).name === "TimeoutError";
       if (!retryable || attempt >= 2) throw error;
+      opts?.onRetry?.(attempt + 1);
       await sleepWithSignal(600 * 2 ** attempt, opts?.signal);
     }
   }
