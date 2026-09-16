@@ -1043,10 +1043,12 @@ async function askQuestionStreamAttempt(
       body: JSON.stringify(body),
       signal: request.signal,
     });
-  } finally {
+  } catch (error) {
     request.cleanup();
+    throw error;
   }
   if (!res.ok) {
+    request.cleanup();
     const text = (await res.text()).slice(0, 300);
     if (res.status === 404 || /document not found/i.test(text)) {
       throw new PdfUnavailableError(
@@ -1061,12 +1063,19 @@ async function askQuestionStreamAttempt(
   const streamable = !!res.body && !contentType.includes("application/json");
 
   if (!streamable) {
-    const data = (await res.json()) as { answer?: string; content?: string; text?: string };
-    const text = data.answer ?? data.content ?? data.text ?? "";
-    return finish(await simulateStream(text, opts));
+    try {
+      const data = (await res.json()) as { answer?: string; content?: string; text?: string };
+      const text = data.answer ?? data.content ?? data.text ?? "";
+      return finish(await simulateStream(text, opts));
+    } finally {
+      request.cleanup();
+    }
   }
 
-  if (!res.body) throw new Error("The answer stream was empty");
+  if (!res.body) {
+    request.cleanup();
+    throw new Error("The answer stream was empty");
+  }
   const reader = res.body.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
@@ -1122,6 +1131,7 @@ async function askQuestionStreamAttempt(
     if ((e as Error).name === "AbortError") throw new StreamAbortedError();
     if (!full) throw e;
   } finally {
+    request.cleanup();
     try {
       reader.releaseLock();
     } catch {
