@@ -23,7 +23,7 @@ import { LibraryPdfThumbnail } from "@/components/LibraryPdfThumbnail";
 import {
   clearLibrary,
   deleteDocument,
-  downloadPdfUrl,
+  downloadLibraryPdf,
   libraryDocToResult,
   listDocuments,
   renameDocument,
@@ -48,6 +48,7 @@ export function LibraryDrawer({ open, onOpenChange, onSelect, refreshKey }: Prop
   const [filter, setFilter] = useState("");
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draftName, setDraftName] = useState("");
+  const [downloadingId, setDownloadingId] = useState<string | null>(null);
 
   const load = async () => {
     setLoading(true);
@@ -118,6 +119,17 @@ export function LibraryDrawer({ open, onOpenChange, onSelect, refreshKey }: Prop
       patch(doc.documentId, { title: saved });
     } catch (e) {
       toast.error("Couldn't rename document", { description: (e as Error).message });
+    }
+  };
+
+  const downloadOne = async (doc: LibraryDocument) => {
+    setDownloadingId(doc.documentId);
+    try {
+      await downloadLibraryPdf(doc);
+    } catch (e) {
+      toast.error("Download failed", { description: (e as Error).message });
+    } finally {
+      setDownloadingId(null);
     }
   };
 
@@ -234,16 +246,19 @@ export function LibraryDrawer({ open, onOpenChange, onSelect, refreshKey }: Prop
                   >
                     <Pencil className="w-4 h-4" />
                   </Button>
-                  <a
-                    href={d.supabaseUrl || downloadPdfUrl(d.filename)}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="opacity-0 group-hover:opacity-100 p-2 rounded-md hover:bg-accent smooth"
+                   <Button
+                     variant="ghost"
+                     size="icon"
+                     className="opacity-0 group-hover:opacity-100 rounded-md hover:bg-accent smooth"
                     aria-label="Download"
-                    onClick={(e) => e.stopPropagation()}
+                     disabled={downloadingId === d.documentId}
+                     onClick={(e) => {
+                       e.stopPropagation();
+                       void downloadOne(d);
+                     }}
                   >
-                    <Download className="w-4 h-4" />
-                  </a>
+                     <Download className={`w-4 h-4 ${downloadingId === d.documentId ? "animate-pulse" : ""}`} />
+                   </Button>
                   <Button
                     variant="ghost"
                     size="icon"

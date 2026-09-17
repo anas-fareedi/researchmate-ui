@@ -35,7 +35,7 @@ export function LibraryPdfThumbnail({ doc }: Props) {
     let cancelled = false;
     let objectUrl = "";
     setFailed(false);
-    fetchPdfBlobUrl(doc.filename, doc.documentId, doc.storagePath)
+    fetchPdfBlobUrl(doc.filename, doc.documentId, doc.storagePath, doc.supabaseUrl)
       .then((next) => {
         objectUrl = next;
         if (!cancelled) setUrl(next);
