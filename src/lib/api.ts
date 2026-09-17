@@ -305,6 +305,7 @@ export async function fetchPdfBlobUrl(
   filename: string,
   documentId?: string,
   storagePath?: string,
+  directUrl?: string,
 ): Promise<string> {
   if (documentId && localPdfBlobs.has(documentId)) {
     const blob = localPdfBlobs.get(documentId);
@@ -316,6 +317,14 @@ export async function fetchPdfBlobUrl(
     } catch {
       // A missing storage object can happen after a failed migration or manual cleanup.
       // Continue to the temporary research-server fallback below.
+    }
+  }
+  if (directUrl) {
+    try {
+      const response = await fetch(directUrl);
+      if (response.ok) return URL.createObjectURL(await response.blob());
+    } catch {
+      // Fall through to the authenticated backend fallback.
     }
   }
   if (!BASE_URL) throw new Error("Backend not configured");
@@ -513,7 +522,7 @@ async function runSearch(q: string, parameters: ResearchParameters, runHash: str
       let storagePath: string | undefined;
       if (userId) {
         if (!mapped.filename) throw new Error("Research completed without a PDF filename.");
-        const temporaryUrl = await fetchPdfBlobUrl(mapped.filename, mapped.id);
+          const temporaryUrl = await fetchPdfBlobUrl(mapped.filename, mapped.id, undefined, mapped.pdfUrl);
         try {
           const pdfResponse = await fetch(temporaryUrl);
           if (!pdfResponse.ok) throw new Error(`PDF download returned HTTP ${pdfResponse.status}`);
@@ -653,6 +662,31 @@ export function downloadPdfUrl(filename: string): string {
   const url = DIRECT_API_URL || BASE_URL;
   if (!url) return "";
   return `${url}/download-pdf?filename=${encodeURIComponent(filename)}`;
+}
+
+/** Download a private library PDF through Storage first, then the backend fallback. */
+export async function downloadLibraryPdf(document: LibraryDocument): Promise<void> {
+  const objectUrl = await fetchPdfBlobUrl(
+    document.filename,
+    document.documentId,
+    document.storagePath,
+    document.supabaseUrl,
+  );
+  try {
+    const response = await fetch(objectUrl);
+    if (!response.ok) throw new Error(`PDF download returned HTTP ${response.status}`);
+    const blob = await response.blob();
+    const url = URL.createObjectURL(blob);
+    const anchor = window.document.createElement("a");
+    anchor.href = url;
+    anchor.download = `${document.title || document.filename || "document"}.pdf`;
+    window.document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
 }
 
 type UploadResponse = {
@@ -948,9 +982,17 @@ const sleepWithSignal = (ms: number, signal?: AbortSignal) =>
     signal?.addEventListener("abort", onAbort, { once: true });
   });
 
-function createRequestSignal(signal?: AbortSignal): { signal: AbortSignal; cleanup: () => void } {
+function createRequestSignal(signal?: AbortSignal): {
+  signal: AbortSignal;
+  cleanup: () => void;
+  didTimeout: () => boolean;
+} {
   const controller = new AbortController();
-  const timeout = window.setTimeout(() => controller.abort(new Error("Q&A request timed out")), REQUEST_TIMEOUT_MS);
+  let timedOut = false;
+  const timeout = window.setTimeout(() => {
+    timedOut = true;
+    controller.abort(new Error("Q&A request timed out"));
+  }, REQUEST_TIMEOUT_MS);
   const abort = () => controller.abort();
   signal?.addEventListener("abort", abort, { once: true });
   return {
@@ -959,7 +1001,14 @@ function createRequestSignal(signal?: AbortSignal): { signal: AbortSignal; clean
       window.clearTimeout(timeout);
       signal?.removeEventListener("abort", abort);
     },
+    didTimeout: () => timedOut,
   };
+}
+
+function timeoutError() {
+  const error = new Error("The Q&A request timed out. Please try again.");
+  error.name = "TimeoutError";
+  return error;
 }
 
 /** Extract answer text out of one streamed JSON payload, whatever the shape. */
@@ -1045,6 +1094,7 @@ async function askQuestionStreamAttempt(
     });
   } catch (error) {
     request.cleanup();
+    if (request.didTimeout()) throw timeoutError();
     throw error;
   }
   if (!res.ok) {
@@ -1128,6 +1178,7 @@ async function askQuestionStreamAttempt(
     buffer += decoder.decode();
     if (buffer.trim()) handleLine(buffer);
   } catch (e) {
+    if (request.didTimeout()) throw timeoutError();
     if ((e as Error).name === "AbortError") throw new StreamAbortedError();
     if (!full) throw e;
   } finally {

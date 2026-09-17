@@ -136,7 +136,7 @@ const Index = () => {
     try {
       activity.complete("plan");
       activity.begin("research");
-      const r = await searchDocuments(q);
+      const r = await searchDocuments(q, { model });
       activity.complete("research", `${r.length} finding${r.length === 1 ? "" : "s"}`);
       activity.begin("report");
       activity.complete("report");
@@ -157,6 +157,7 @@ const Index = () => {
       activity.complete("save");
     } catch (e) {
       activity.finishRun(true, (e as Error).message);
+      setLibraryRefresh((n) => n + 1);
       toast.error("Search failed", { description: (e as Error).message });
     } finally {
       searchingRef.current = false;
@@ -209,6 +210,11 @@ const Index = () => {
           onToken: (_chunk, full) => {
             partial = full;
             setStreamingText(full);
+          },
+          onRetry: (attempt) => {
+            partial = "";
+            setStreamingText(null);
+            activity.begin("reason", `Retrying answer (attempt ${attempt + 1})`);
           },
         });
         activity.complete("answer");
