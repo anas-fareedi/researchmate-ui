@@ -3,3 +3,4 @@
 - [ ] Add cancellable Q&A retries with exponential backoff.
 - [ ] Add inline library PDF thumbnails and status labels.
 - [ ] Verify with tests and a production build.
+- [ ] Profile and optimize frontend performance; remove confirmed unused code without changing behavior.
