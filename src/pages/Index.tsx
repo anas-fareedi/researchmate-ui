@@ -52,9 +52,25 @@ const Index = () => {
   const [streamingText, setStreamingText] = useState<string | null>(null);
   const activity = useAgentActivity();
   const abortRef = useRef<AbortController | null>(null);
+  const streamingFrameRef = useRef<number | null>(null);
+  const latestStreamingTextRef = useRef("");
+
+  const cancelStreamingFrame = useCallback(() => {
+    if (streamingFrameRef.current !== null) {
+      window.cancelAnimationFrame(streamingFrameRef.current);
+      streamingFrameRef.current = null;
+    }
+    latestStreamingTextRef.current = "";
+  }, []);
 
   // Abort any in-flight answer when the page unmounts.
-  useEffect(() => () => abortRef.current?.abort(), []);
+  useEffect(
+    () => () => {
+      abortRef.current?.abort();
+      cancelStreamingFrame();
+    },
+    [cancelStreamingFrame],
+  );
 
 
   const openDoc = useCallback((doc: SearchResult) => {
@@ -209,10 +225,17 @@ const Index = () => {
           },
           onToken: (_chunk, full) => {
             partial = full;
-            setStreamingText(full);
+            latestStreamingTextRef.current = full;
+            if (streamingFrameRef.current === null) {
+              streamingFrameRef.current = window.requestAnimationFrame(() => {
+                streamingFrameRef.current = null;
+                setStreamingText(latestStreamingTextRef.current);
+              });
+            }
           },
           onRetry: (attempt) => {
             partial = "";
+            cancelStreamingFrame();
             setStreamingText(null);
             activity.begin("reason", `Retrying answer (attempt ${attempt + 1})`);
           },
@@ -221,9 +244,11 @@ const Index = () => {
         const finalThread = [...nextThread, answer];
         const finalThreads = { ...threads, [activeDoc.id]: finalThread };
         setThreads(finalThreads);
+        cancelStreamingFrame();
         setStreamingText(null);
         await persist({ threads: finalThreads });
       } catch (e) {
+        cancelStreamingFrame();
         setStreamingText(null);
         const aborted = e instanceof StreamAbortedError || (e as Error).name === "AbortError";
         activity.finishRun(true, aborted ? "Stopped by you" : (e as Error).message);
@@ -248,7 +273,7 @@ const Index = () => {
         setAskingDocId(null);
       }
     },
-    [activeDoc, askingDocId, threads, persist, activity],
+    [activeDoc, askingDocId, threads, persist, activity, cancelStreamingFrame],
   );
 
 

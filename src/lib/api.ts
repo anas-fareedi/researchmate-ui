@@ -658,12 +658,6 @@ export async function setDocumentPinned(documentId: string, pinned: boolean): Pr
 }
 
 
-export function downloadPdfUrl(filename: string): string {
-  const url = DIRECT_API_URL || BASE_URL;
-  if (!url) return "";
-  return `${url}/download-pdf?filename=${encodeURIComponent(filename)}`;
-}
-
 /** Download a private library PDF through Storage first, then the backend fallback. */
 export async function downloadLibraryPdf(document: LibraryDocument): Promise<void> {
   const objectUrl = await fetchPdfBlobUrl(
@@ -789,13 +783,14 @@ export async function uploadPdf(
   );
 
   // Record ownership in Lovable Cloud so only this user sees the doc in their library.
+  const storagePath = await persistPdfToStorage(userId, data.document_id, data.filename, file);
   const { error: ownErr } = await supabase.from("user_documents").upsert(
     {
       user_id: userId,
       document_id: data.document_id,
       filename: data.filename,
       supabase_url: data.supabase_url ?? null,
-      storage_path: await persistPdfToStorage(userId, data.document_id, data.filename, file),
+      storage_path: storagePath,
       source: data.source ?? "upload",
       research_status: "completed",
     },
@@ -814,12 +809,7 @@ export async function uploadPdf(
     confidence: 100,
     tags: ["Uploaded"],
     pdfUrl: data.supabase_url ?? "",
-    storagePath: (await supabase
-      .from("user_documents")
-      .select("storage_path")
-      .eq("user_id", userId)
-      .eq("document_id", data.document_id)
-      .maybeSingle()).data?.storage_path ?? undefined,
+    storagePath,
     pdfPath: data.local_path ?? undefined,
     filename: data.filename,
     source: "upload",

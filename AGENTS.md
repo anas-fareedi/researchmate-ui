@@ -1,0 +1,1 @@
+- Batch streamed chat text updates to animation frames and memoize stable message bubbles to limit rerenders without slowing the response stream.
