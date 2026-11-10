@@ -52,13 +52,13 @@ const Index = () => {
   const [streamingText, setStreamingText] = useState<string | null>(null);
   const activity = useAgentActivity();
   const abortRef = useRef<AbortController | null>(null);
-  const streamingFrameRef = useRef<number | null>(null);
+  const streamingTimerRef = useRef<number | null>(null);
   const latestStreamingTextRef = useRef("");
 
   const cancelStreamingFrame = useCallback(() => {
-    if (streamingFrameRef.current !== null) {
-      window.cancelAnimationFrame(streamingFrameRef.current);
-      streamingFrameRef.current = null;
+    if (streamingTimerRef.current !== null) {
+      window.clearTimeout(streamingTimerRef.current);
+      streamingTimerRef.current = null;
     }
     latestStreamingTextRef.current = "";
   }, []);
@@ -226,11 +226,11 @@ const Index = () => {
           onToken: (_chunk, full) => {
             partial = full;
             latestStreamingTextRef.current = full;
-            if (streamingFrameRef.current === null) {
-              streamingFrameRef.current = window.requestAnimationFrame(() => {
-                streamingFrameRef.current = null;
+            if (streamingTimerRef.current === null) {
+              streamingTimerRef.current = window.setTimeout(() => {
+                streamingTimerRef.current = null;
                 setStreamingText(latestStreamingTextRef.current);
-              });
+              }, 50);
             }
           },
           onRetry: (attempt) => {
