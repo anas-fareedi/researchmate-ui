@@ -1,5 +1,5 @@
 import { Brain, Loader2, Send, Square } from "lucide-react";
-import { FormEvent, lazy, Suspense, useEffect, useRef, useState } from "react";
+import { FormEvent, lazy, memo, Suspense, useEffect, useRef, useState } from "react";
 
 const Markdown = lazy(() => import("@/components/Markdown"));
 import type { ChatMessage, SearchResult } from "@/lib/api";
@@ -38,7 +38,10 @@ export function QAPanel({
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
+    const container = scrollRef.current;
+    if (!container) return;
+    const streaming = streamingText !== null && streamingText !== undefined;
+    container.scrollTo({ top: container.scrollHeight, behavior: streaming ? "auto" : "smooth" });
   }, [messages, loading, streamingText]);
 
   // Keep the composer ready for the next question.
@@ -188,7 +191,7 @@ export function QAPanel({
   );
 }
 
-function MessageBubble({ m, cursor }: { m: ChatMessage; cursor?: boolean }) {
+const MessageBubble = memo(function MessageBubble({ m, cursor }: { m: ChatMessage; cursor?: boolean }) {
   const isUser = m.role === "user";
 
   return (
@@ -220,7 +223,7 @@ function MessageBubble({ m, cursor }: { m: ChatMessage; cursor?: boolean }) {
       </div>
     </div>
   );
-}
+});
 
 
 function EmptyState({ text }: { text: string }) {
