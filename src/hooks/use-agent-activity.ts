@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 
 export type StepStatus = "pending" | "active" | "done" | "error";
 
@@ -96,5 +96,8 @@ export function useAgentActivity() {
     );
   }, []);
 
-  return { steps, runLabel, startRun, begin, complete, fail, finishRun, reset };
+  return useMemo(
+    () => ({ steps, runLabel, startRun, begin, complete, fail, finishRun, reset }),
+    [steps, runLabel, startRun, begin, complete, fail, finishRun, reset],
+  );
 }

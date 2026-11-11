@@ -5,7 +5,7 @@ import type { SearchResult } from "@/lib/api";
 
 type Props = {
   result: SearchResult;
-  onOpen: () => void;
+  onOpen: (result: SearchResult) => void;
   active?: boolean;
   index?: number;
 };
@@ -26,7 +26,7 @@ export const ResultCard = memo(function ResultCard({ result, onOpen, active, ind
           : "border-border hover:border-primary/40 hover:shadow-[0_10px_40px_-16px_hsl(var(--primary)/0.45)]"
       }`}
       style={{ animationDelay: `${Math.min(index, 6) * 70}ms` }}
-      onClick={onOpen}
+      onClick={() => onOpen(result)}
     >
       {/* Cursor-agnostic sheen on hover */}
       <div
@@ -75,7 +75,7 @@ export const ResultCard = memo(function ResultCard({ result, onOpen, active, ind
         <button
           onClick={(e) => {
             e.stopPropagation();
-            onOpen();
+            onOpen(result);
           }}
           className="text-sm font-medium text-primary inline-flex items-center gap-1 hover:gap-1.5 smooth"
         >

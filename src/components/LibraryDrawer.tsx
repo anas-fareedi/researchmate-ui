@@ -13,7 +13,7 @@ import {
   Upload,
   X,
 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
@@ -50,7 +50,7 @@ export function LibraryDrawer({ open, onOpenChange, onSelect, refreshKey }: Prop
   const [draftName, setDraftName] = useState("");
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
 
-  const load = async () => {
+  const load = useCallback(async () => {
     setLoading(true);
     try {
       setItems(await listDocuments(100));
@@ -59,13 +59,12 @@ export function LibraryDrawer({ open, onOpenChange, onSelect, refreshKey }: Prop
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
     if (!open) return;
     load();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, refreshKey]);
+  }, [load, open, refreshKey]);
 
   const visible = useMemo(() => {
     const q = filter.trim().toLowerCase();
