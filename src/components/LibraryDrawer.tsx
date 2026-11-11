@@ -173,14 +173,14 @@ export function LibraryDrawer({ open, onOpenChange, onSelect, refreshKey }: Prop
             </Button>
           </div>
         )}
-        <ul className="space-y-1">
+        <ul className="space-y-2">
           {list.map((d) => (
             <li
               key={d.documentId}
-              className="group flex items-center gap-1 rounded-xl hover:bg-muted smooth"
+              className="rounded-lg border border-border bg-card/60 p-2.5 transition-colors hover:bg-muted/50"
             >
               {editingId === d.documentId ? (
-                <div className="flex-1 flex items-center gap-1 px-2 py-1.5">
+                <div className="flex min-w-0 items-center gap-1.5 py-1">
                   <Input
                     autoFocus
                     value={draftName}
@@ -201,74 +201,83 @@ export function LibraryDrawer({ open, onOpenChange, onSelect, refreshKey }: Prop
                   </Button>
                 </div>
               ) : (
-                <>
+                <div className="min-w-0">
                   <button
                     onClick={() => {
                       onSelect(libraryDocToResult(d));
                       onOpenChange(false);
                     }}
-                    className="flex-1 text-left px-2 py-2.5 min-w-0 flex items-center gap-2.5"
+                    className="flex w-full min-w-0 items-start gap-3 rounded-md text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
                   >
                     <LibraryPdfThumbnail doc={d} />
-                    <div className="flex items-center gap-2">
-                      {d.pinned ? (
-                        <Pin className="w-3.5 h-3.5 text-primary shrink-0" />
-                      ) : (
-                        <FileText className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
-                      )}
-                       <span className="text-sm font-medium truncate">{displayName(d)}</span>
-                    </div>
                     <div className="min-w-0 flex-1">
-                      <div className="text-xs text-muted-foreground mt-0.5 truncate">
+                      <div className="flex min-w-0 items-start gap-2">
+                        {d.pinned ? (
+                          <Pin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" />
+                        ) : (
+                          <FileText className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                        )}
+                        <span className="min-w-0 flex-1 break-words text-sm font-medium leading-snug">
+                          {displayName(d)}
+                        </span>
+                      </div>
+                      <div className="mt-1 truncate text-xs text-muted-foreground">
                         {d.createdAt ? new Date(d.createdAt).toLocaleString() : d.source}
                       </div>
                       <StatusBadge status={d.researchStatus} />
                     </div>
                   </button>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className={d.pinned ? "" : "opacity-0 group-hover:opacity-100"}
-                    onClick={() => togglePin(d)}
-                    aria-label={d.pinned ? "Unpin" : "Pin"}
-                  >
-                    {d.pinned ? <PinOff className="w-4 h-4" /> : <Pin className="w-4 h-4" />}
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className="opacity-0 group-hover:opacity-100"
-                    onClick={() => {
-                      setDraftName(displayName(d));
-                      setEditingId(d.documentId);
-                    }}
-                    aria-label="Rename"
-                  >
-                    <Pencil className="w-4 h-4" />
-                  </Button>
-                   <Button
-                     variant="ghost"
-                     size="icon"
-                     className="opacity-0 group-hover:opacity-100 rounded-md hover:bg-accent smooth"
-                    aria-label="Download"
-                     disabled={downloadingId === d.documentId}
-                     onClick={(e) => {
-                       e.stopPropagation();
-                       void downloadOne(d);
-                     }}
-                  >
-                     <Download className={`w-4 h-4 ${downloadingId === d.documentId ? "animate-pulse" : ""}`} />
-                   </Button>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className="opacity-0 group-hover:opacity-100 mr-1 text-destructive hover:text-destructive"
-                    onClick={() => removeOne(d)}
-                    aria-label="Remove"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </Button>
-                </>
+                  <div className="mt-2 grid grid-cols-4 gap-1 border-t border-border pt-2" role="group" aria-label={`Actions for ${displayName(d)}`}>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="h-10 min-w-0 flex-col gap-0.5 px-1 text-[10px] font-normal"
+                      onClick={() => togglePin(d)}
+                      aria-label={d.pinned ? "Unpin" : "Pin"}
+                      title={d.pinned ? "Unpin document" : "Pin document"}
+                    >
+                      {d.pinned ? <PinOff className="h-3.5 w-3.5" /> : <Pin className="h-3.5 w-3.5" />}
+                      <span>{d.pinned ? "Unpin" : "Pin"}</span>
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="h-10 min-w-0 flex-col gap-0.5 px-1 text-[10px] font-normal"
+                      onClick={() => {
+                        setDraftName(displayName(d));
+                        setEditingId(d.documentId);
+                      }}
+                      aria-label="Rename"
+                      title="Rename document"
+                    >
+                      <Pencil className="h-3.5 w-3.5" />
+                      <span>Rename</span>
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="h-10 min-w-0 flex-col gap-0.5 px-1 text-[10px] font-normal"
+                      aria-label="Download"
+                      title="Download PDF"
+                      disabled={downloadingId === d.documentId}
+                      onClick={() => void downloadOne(d)}
+                    >
+                      <Download className={`h-3.5 w-3.5 ${downloadingId === d.documentId ? "animate-pulse" : ""}`} />
+                      <span>Download</span>
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="h-10 min-w-0 flex-col gap-0.5 px-1 text-[10px] font-normal text-destructive hover:text-destructive"
+                      onClick={() => removeOne(d)}
+                      aria-label="Remove"
+                      title="Remove document"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      <span>Delete</span>
+                    </Button>
+                  </div>
+                </div>
               )}
             </li>
           ))}
