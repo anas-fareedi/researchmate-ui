@@ -90,7 +90,7 @@ const Index = () => {
     ]);
     activity.begin("fetch", doc.filename ?? doc.title);
     setLibraryRefresh((n) => n + 1);
-  }, [activity]);
+  }, [activity, model]);
 
   // Mirror PDF viewer readiness into the timeline.
   const handleDocStatus = useCallback(
