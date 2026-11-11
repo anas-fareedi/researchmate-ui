@@ -4,3 +4,5 @@
 - [x] Add inline library PDF thumbnails and status labels.
 - [ ] Verify with tests and a production build.
 - [x] Profile and optimize frontend performance; remove confirmed unused code without changing behavior.
+- [ ] Reduce avoidable UI rerenders and clean up only confirmed-unused code without changing behavior.
+- [ ] Re-run tests, type checks, lint, and production build after UI optimization.
