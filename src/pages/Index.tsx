@@ -50,7 +50,8 @@ const Index = () => {
   const [rightTab, setRightTab] = useState<"preview" | "qa">("preview");
   const [docStatus, setDocStatus] = useState<"loading" | "ready" | "error">("loading");
   const [streamingText, setStreamingText] = useState<string | null>(null);
-  const activity = useAgentActivity();
+  const { steps: activitySteps, runLabel, startRun, begin, complete, fail, finishRun, reset } =
+    useAgentActivity();
   const abortRef = useRef<AbortController | null>(null);
   const streamingTimerRef = useRef<number | null>(null);
   const latestStreamingTextRef = useRef("");
@@ -90,23 +91,23 @@ const Index = () => {
     ]);
     activity.begin("fetch", doc.filename ?? doc.title);
     setLibraryRefresh((n) => n + 1);
-  }, [activity, model]);
+  }, [startRun, begin]);
 
   // Mirror PDF viewer readiness into the timeline.
   const handleDocStatus = useCallback(
     (status: "loading" | "ready" | "error") => {
       setDocStatus(status);
       if (status === "loading") {
-        activity.begin("fetch");
+        begin("fetch");
       } else if (status === "ready") {
-        activity.complete("fetch");
-        activity.complete("extract");
-        activity.complete("index");
+        complete("fetch");
+        complete("extract");
+        complete("index");
       } else {
-        activity.fail("fetch", "Could not load the PDF");
+        fail("fetch", "Could not load the PDF");
       }
     },
-    [activity],
+    [begin, complete, fail],
   );
 
 
@@ -142,21 +143,21 @@ const Index = () => {
     setHistoryId(null);
     setPdfOpen(false);
     setStreamingText(null);
-    activity.startRun("Researching", [
+    startRun("Researching", [
       { id: "plan", label: "Understanding the query" },
       { id: "research", label: "Researching sources" },
       { id: "report", label: "Generating report PDF" },
       { id: "save", label: "Saving to your library" },
     ]);
-    activity.begin("plan", q);
+    begin("plan", q);
     try {
-      activity.complete("plan");
-      activity.begin("research");
+      complete("plan");
+      begin("research");
       const r = await searchDocuments(q, { model });
-      activity.complete("research", `${r.length} finding${r.length === 1 ? "" : "s"}`);
-      activity.begin("report");
-      activity.complete("report");
-      activity.begin("save");
+      complete("research", `${r.length} finding${r.length === 1 ? "" : "s"}`);
+      begin("report");
+      complete("report");
+      begin("save");
       setResults(r);
       const id = newId();
       setHistoryId(id);
@@ -170,9 +171,9 @@ const Index = () => {
       });
       setHistoryRefresh((n) => n + 1);
       setLibraryRefresh((n) => n + 1);
-      activity.complete("save");
+      complete("save");
     } catch (e) {
-      activity.finishRun(true, (e as Error).message);
+      finishRun(true, (e as Error).message);
       setLibraryRefresh((n) => n + 1);
       toast.error("Search failed", { description: (e as Error).message });
     } finally {
@@ -180,7 +181,7 @@ const Index = () => {
       setLoading(false);
     }
 
-  }, [activity]);
+  }, [model, startRun, begin, complete, finishRun]);
 
   const stopAnswer = useCallback(() => {
     abortRef.current?.abort();
@@ -202,12 +203,12 @@ const Index = () => {
       setAskingDocId(activeDoc.id);
       setStreamingText(null);
 
-      activity.startRun("Answering", [
+      startRun("Answering", [
         { id: "retrieve", label: "Retrieving document context" },
         { id: "reason", label: "Reasoning over the PDF" },
         { id: "answer", label: "Answering" },
       ]);
-      activity.begin("retrieve", activeDoc.title);
+      begin("retrieve", activeDoc.title);
 
       abortRef.current?.abort();
       const controller = new AbortController();
@@ -215,13 +216,13 @@ const Index = () => {
 
       let partial = "";
       try {
-        activity.complete("retrieve");
-        activity.begin("reason");
+        complete("retrieve");
+        begin("reason");
         const answer = await askQuestionStream(activeDoc.id, question, nextThread, {
           signal: controller.signal,
           onFirstToken: () => {
-            activity.complete("reason");
-            activity.begin("answer");
+            complete("reason");
+            begin("answer");
           },
           onToken: (_chunk, full) => {
             partial = full;
@@ -237,10 +238,10 @@ const Index = () => {
             partial = "";
             cancelStreamingFrame();
             setStreamingText(null);
-            activity.begin("reason", `Retrying answer (attempt ${attempt + 1})`);
+            begin("reason", `Retrying answer (attempt ${attempt + 1})`);
           },
         });
-        activity.complete("answer");
+        complete("answer");
         const finalThread = [...nextThread, answer];
         const finalThreads = { ...threads, [activeDoc.id]: finalThread };
         setThreads(finalThreads);
@@ -251,7 +252,7 @@ const Index = () => {
         cancelStreamingFrame();
         setStreamingText(null);
         const aborted = e instanceof StreamAbortedError || (e as Error).name === "AbortError";
-        activity.finishRun(true, aborted ? "Stopped by you" : (e as Error).message);
+        finishRun(true, aborted ? "Stopped by you" : (e as Error).message);
         if (aborted) {
           // Keep whatever was streamed so the user doesn't lose the partial answer.
           if (partial.trim()) {
@@ -273,7 +274,7 @@ const Index = () => {
         setAskingDocId(null);
       }
     },
-    [activeDoc, askingDocId, threads, persist, activity, cancelStreamingFrame],
+    [activeDoc, askingDocId, threads, persist, startRun, begin, complete, finishRun, cancelStreamingFrame],
   );
 
 
@@ -304,7 +305,7 @@ const Index = () => {
   const goHome = () => {
     abortRef.current?.abort();
     setStreamingText(null);
-    activity.reset();
+    reset();
     setQuery("");
     setResults([]);
     setActiveDoc(null);
@@ -390,7 +391,7 @@ const Index = () => {
                     <div className="text-sm font-medium">Agent is researching…</div>
                   </div>
                   <div className="mt-4">
-                    <AgentTimeline steps={activity.steps} runLabel={activity.runLabel} />
+                    <AgentTimeline steps={activitySteps} runLabel={runLabel} />
                   </div>
                   <div className="mt-5 space-y-2.5">
                     {[100, 88, 72].map((w, i) => (
@@ -411,19 +412,7 @@ const Index = () => {
                     result={r}
                     index={i}
                     active={activeDoc?.id === r.id}
-                    onOpen={() => {
-                      setActiveDoc(r);
-                      setPdfOpen(true);
-                      setDocStatus("loading");
-                      setStreamingText(null);
-                      setRightTab("preview");
-                      activity.startRun("Preparing document", [
-                        { id: "fetch", label: "Fetching PDF" },
-                        { id: "extract", label: "Extracting PDF text" },
-                        { id: "index", label: "Indexing for Q&A" },
-                      ]);
-                      activity.begin("fetch", r.filename ?? r.title);
-                    }}
+                    onOpen={handleOpenResult}
                   />
                 ))}
 
@@ -478,8 +467,8 @@ const Index = () => {
                     loading={activeDoc ? askingDocId === activeDoc.id : false}
                     preparing={!!activeDoc && docStatus === "loading"}
                     streamingText={streamingText}
-                    steps={activity.steps}
-                    runLabel={activity.runLabel}
+                    steps={activitySteps}
+                    runLabel={runLabel}
                     onStop={stopAnswer}
                     onAsk={handleAsk}
                   />
