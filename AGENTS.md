@@ -1,1 +1,1 @@
-- Batch streamed chat text updates to animation frames and memoize stable message bubbles to limit rerenders without slowing the response stream.
+- Batch streamed chat updates at animation frames and stabilize callback props around memoized UI so frequent state changes do not rerender unchanged content.

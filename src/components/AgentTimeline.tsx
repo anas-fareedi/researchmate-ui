@@ -1,5 +1,5 @@
 import { AlertCircle, Check, ChevronDown, Loader2, Circle } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { memo, useEffect, useState } from "react";
 import type { AgentStep } from "@/hooks/use-agent-activity";
 
 type Props = {
@@ -12,12 +12,18 @@ const fmt = (ms?: number) =>
   ms === undefined ? "" : ms < 1000 ? `${ms}ms` : `${(ms / 1000).toFixed(1)}s`;
 
 /** Collapsible timeline of what the agent is doing right now. */
-export function AgentTimeline({ steps, runLabel, className = "" }: Props) {
+export const AgentTimeline = memo(function AgentTimeline({ steps, runLabel, className = "" }: Props) {
   const [open, setOpen] = useState(true);
 
-  const active = useMemo(() => steps.find((s) => s.status === "active"), [steps]);
-  const failed = steps.some((s) => s.status === "error");
-  const doneCount = steps.filter((s) => s.status === "done").length;
+  const { active, failed, doneCount } = steps.reduce(
+    (summary, step) => {
+      if (step.status === "active") summary.active = step;
+      if (step.status === "error") summary.failed = true;
+      if (step.status === "done") summary.doneCount += 1;
+      return summary;
+    },
+    { active: undefined as AgentStep | undefined, failed: false, doneCount: 0 },
+  );
   const running = !!active;
 
   // Auto-collapse shortly after a successful run settles; reopen on new activity.
@@ -110,7 +116,7 @@ export function AgentTimeline({ steps, runLabel, className = "" }: Props) {
       )}
     </div>
   );
-}
+});
 
 function StepIcon({ status }: { status: AgentStep["status"] }) {
   if (status === "active")

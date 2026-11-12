@@ -2,7 +2,7 @@
 - [x] Add stable query-plus-parameter run de-duplication and research status updates.
 - [x] Add cancellable Q&A retries with exponential backoff.
 - [x] Add inline library PDF thumbnails and status labels.
-- [ ] Verify with tests and a production build.
+- [x] Verify with tests and a production build.
 - [x] Profile and optimize frontend performance; remove confirmed unused code without changing behavior.
-- [ ] Reduce avoidable UI rerenders and clean up only confirmed-unused code without changing behavior.
-- [ ] Re-run tests, type checks, lint, and production build after UI optimization.
+- [x] Reduce avoidable UI rerenders and clean up only confirmed-unused code without changing behavior.
+- [x] Re-run tests, type checks, focused lint, and production build after UI optimization.
