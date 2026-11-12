@@ -53,15 +53,17 @@ const Index = () => {
   const { steps: activitySteps, runLabel, startRun, begin, complete, fail, finishRun, reset } =
     useAgentActivity();
   const abortRef = useRef<AbortController | null>(null);
-  const streamingTimerRef = useRef<number | null>(null);
+  const streamingFrameRef = useRef<number | null>(null);
+  const lastStreamingRenderRef = useRef(0);
   const latestStreamingTextRef = useRef("");
 
   const cancelStreamingFrame = useCallback(() => {
-    if (streamingTimerRef.current !== null) {
-      window.clearTimeout(streamingTimerRef.current);
-      streamingTimerRef.current = null;
+    if (streamingFrameRef.current !== null) {
+      window.cancelAnimationFrame(streamingFrameRef.current);
+      streamingFrameRef.current = null;
     }
     latestStreamingTextRef.current = "";
+    lastStreamingRenderRef.current = 0;
   }, []);
 
   // Abort any in-flight answer when the page unmounts.
@@ -246,11 +248,17 @@ const Index = () => {
           onToken: (_chunk, full) => {
             partial = full;
             latestStreamingTextRef.current = full;
-            if (streamingTimerRef.current === null) {
-              streamingTimerRef.current = window.setTimeout(() => {
-                streamingTimerRef.current = null;
-                setStreamingText(latestStreamingTextRef.current);
-              }, 50);
+            if (streamingFrameRef.current === null) {
+              const renderAtFrame = (time: number) => {
+                if (time - lastStreamingRenderRef.current >= 50) {
+                  lastStreamingRenderRef.current = time;
+                  streamingFrameRef.current = null;
+                  setStreamingText(latestStreamingTextRef.current);
+                } else {
+                  streamingFrameRef.current = window.requestAnimationFrame(renderAtFrame);
+                }
+              };
+              streamingFrameRef.current = window.requestAnimationFrame(renderAtFrame);
             }
           },
           onRetry: (attempt) => {
