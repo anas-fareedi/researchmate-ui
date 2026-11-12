@@ -93,6 +93,20 @@ const Index = () => {
     setLibraryRefresh((n) => n + 1);
   }, [startRun, begin]);
 
+  const handleOpenResult = useCallback((doc: SearchResult) => {
+    setActiveDoc(doc);
+    setPdfOpen(true);
+    setDocStatus("loading");
+    setStreamingText(null);
+    setRightTab("preview");
+    startRun("Preparing document", [
+      { id: "fetch", label: "Fetching PDF" },
+      { id: "extract", label: "Extracting PDF text" },
+      { id: "index", label: "Indexing for Q&A" },
+    ]);
+    begin("fetch", doc.filename ?? doc.title);
+  }, [startRun, begin]);
+
   // Mirror PDF viewer readiness into the timeline.
   const handleDocStatus = useCallback(
     (status: "loading" | "ready" | "error") => {
@@ -185,6 +199,11 @@ const Index = () => {
 
   const stopAnswer = useCallback(() => {
     abortRef.current?.abort();
+  }, []);
+
+  const closePdf = useCallback(() => {
+    setActiveDoc(null);
+    setPdfOpen(false);
   }, []);
 
   const handleAsk = useCallback(
@@ -449,7 +468,7 @@ const Index = () => {
                     <Suspense fallback={<div className="h-full rounded-2xl border border-border bg-card grid place-items-center text-muted-foreground text-sm"><Loader2 className="w-4 h-4 animate-spin" /></div>}>
                       <PdfViewer
                         doc={activeDoc}
-                        onClose={() => { setActiveDoc(null); setPdfOpen(false); }}
+                        onClose={closePdf}
                         onStatusChange={handleDocStatus}
                       />
                     </Suspense>
