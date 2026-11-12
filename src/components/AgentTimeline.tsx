@@ -1,5 +1,5 @@
 import { AlertCircle, Check, ChevronDown, Loader2, Circle } from "lucide-react";
-import { useEffect, useState } from "react";
+import { memo, useEffect, useState } from "react";
 import type { AgentStep } from "@/hooks/use-agent-activity";
 
 type Props = {
@@ -12,7 +12,7 @@ const fmt = (ms?: number) =>
   ms === undefined ? "" : ms < 1000 ? `${ms}ms` : `${(ms / 1000).toFixed(1)}s`;
 
 /** Collapsible timeline of what the agent is doing right now. */
-export function AgentTimeline({ steps, runLabel, className = "" }: Props) {
+export const AgentTimeline = memo(function AgentTimeline({ steps, runLabel, className = "" }: Props) {
   const [open, setOpen] = useState(true);
 
   const { active, failed, doneCount } = steps.reduce(
@@ -116,7 +116,7 @@ export function AgentTimeline({ steps, runLabel, className = "" }: Props) {
       )}
     </div>
   );
-}
+});
 
 function StepIcon({ status }: { status: AgentStep["status"] }) {
   if (status === "active")

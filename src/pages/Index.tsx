@@ -84,12 +84,12 @@ const Index = () => {
     setRightTab("preview");
     setDocStatus("loading");
     setStreamingText(null);
-    activity.startRun("Preparing document", [
+    startRun("Preparing document", [
       { id: "fetch", label: "Fetching PDF" },
       { id: "extract", label: "Extracting PDF text" },
       { id: "index", label: "Indexing for Q&A" },
     ]);
-    activity.begin("fetch", doc.filename ?? doc.title);
+    begin("fetch", doc.filename ?? doc.title);
     setLibraryRefresh((n) => n + 1);
   }, [startRun, begin]);
 
