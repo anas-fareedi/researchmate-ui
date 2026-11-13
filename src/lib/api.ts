@@ -1098,7 +1098,15 @@ function timeoutError() {
 function pickDelta(payload: unknown): string {
   if (typeof payload === "string") return payload;
   if (!payload || typeof payload !== "object") return "";
-  const o = payload as Record<string, any>;
+  const o = payload as {
+    delta?: { content?: string };
+    choices?: Array<{ delta?: { content?: string }; message?: { content?: string } }>;
+    token?: string;
+    text?: string;
+    chunk?: string;
+    content?: string;
+    answer?: string;
+  };
   return (
     o.delta?.content ??
     o.choices?.[0]?.delta?.content ??
