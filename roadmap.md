@@ -6,3 +6,4 @@
 - [x] Profile and optimize frontend performance; remove confirmed unused code without changing behavior.
 - [x] Reduce avoidable UI rerenders and clean up only confirmed-unused code without changing behavior.
 - [x] Re-run tests, type checks, focused lint, and production build after UI optimization.
+- [ ] Fix PDF preview and Q&A recovery from durable storage after research-server restarts.

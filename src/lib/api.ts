@@ -37,6 +37,8 @@ export type SearchResult = {
   pdfUrl: string;
   /** Server-side path returned by /research; required for /qa on research docs. */
   pdfPath?: string;
+  /** Current backend ID, refreshed when a stored PDF is restored after a restart. */
+  backendDocumentId?: string;
   filename?: string;
   storagePath?: string;
   researchStatus?: "researching" | "completed" | "failed";
@@ -247,6 +249,7 @@ function mapResearch(query: string, r: ResearchResponse): SearchResult {
     tags: deriveTags(summary).length ? deriveTags(summary) : ["Research"],
     pdfUrl,
     pdfPath: r.pdf_path,
+    backendDocumentId: id,
     filename,
     source: "research",
   };
@@ -311,17 +314,31 @@ export async function fetchPdfBlobUrl(
     const blob = localPdfBlobs.get(documentId);
     if (blob) return URL.createObjectURL(blob);
   }
-  if (storagePath) {
+  let resolvedStoragePath = storagePath;
+  let resolvedDirectUrl = directUrl;
+  if (documentId && !resolvedStoragePath) {
+    // History entries may predate durable storage fields; recover them from the
+    // signed-in user's document row before falling back to ephemeral server files.
+    const { data } = await supabase
+      .from("user_documents")
+      .select("storage_path, supabase_url")
+      .eq("document_id", documentId)
+      .limit(1)
+      .maybeSingle();
+    resolvedStoragePath = data?.storage_path ?? undefined;
+    resolvedDirectUrl = resolvedDirectUrl || data?.supabase_url || undefined;
+  }
+  if (resolvedStoragePath) {
     try {
-      return await createPdfObjectUrl(storagePath);
+      return await createPdfObjectUrl(resolvedStoragePath);
     } catch {
       // A missing storage object can happen after a failed migration or manual cleanup.
       // Continue to the temporary research-server fallback below.
     }
   }
-  if (directUrl) {
+  if (resolvedDirectUrl) {
     try {
-      const response = await fetch(directUrl);
+      const response = await fetch(resolvedDirectUrl);
       if (response.ok) return URL.createObjectURL(await response.blob());
     } catch {
       // Fall through to the authenticated backend fallback.
@@ -345,6 +362,9 @@ export async function fetchPdfBlobUrl(
     });
     if (res.ok) {
       const blob = await res.blob();
+      if (documentId && filename) {
+        await persistLegacyPdfCopy(documentId, filename, blob).catch(() => undefined);
+      }
       return URL.createObjectURL(blob);
     }
     if (res.status !== 404) allMissing = false;
@@ -352,7 +372,7 @@ export async function fetchPdfBlobUrl(
   }
   if (allMissing) {
     throw new PdfUnavailableError(
-      "This document is no longer stored on the research server (it restarts periodically and clears temporary files). Please upload the PDF again to preview and query it.",
+      "We couldn't find a saved copy of this PDF. Upload it again to preview and ask questions.",
     );
   }
   throw new Error(`Download failed (${errors.join(", ")})`);
@@ -588,10 +608,52 @@ export function primeDocCache(docs: SearchResult[]) {
 
 async function getDocument(id: string): Promise<SearchResult> {
   const cached = docCache.get(id);
-  if (cached) return cached;
+  if (cached) {
+    if (!cached.storagePath) {
+      const { data, error } = await supabase
+        .from("user_documents")
+        .select("storage_path, supabase_url")
+        .eq("document_id", id)
+        .limit(1)
+        .maybeSingle();
+      if (error) throw error;
+      if (data) {
+        cached.storagePath = data.storage_path ?? undefined;
+        cached.pdfUrl = cached.pdfUrl || data.supabase_url || "";
+        docCache.set(id, cached);
+      }
+    }
+    return cached;
+  }
   const doc = MOCK_DOCS.find((d) => d.id === id);
   if (!doc) throw new Error("Not found");
   return doc;
+}
+
+/** Repair older library rows the first time their temporary backend PDF is available. */
+async function persistLegacyPdfCopy(documentId: string, filename: string, pdf: Blob): Promise<void> {
+  const { data: userRes } = await supabase.auth.getUser();
+  const userId = userRes.user?.id;
+  if (!userId) return;
+  const { data: ownedDocument, error: lookupError } = await supabase
+    .from("user_documents")
+    .select("document_id")
+    .eq("document_id", documentId)
+    .limit(1)
+    .maybeSingle();
+  if (lookupError) throw lookupError;
+  if (!ownedDocument) return;
+  const storagePath = await persistPdfToStorage(userId, documentId, filename, pdf);
+  const { error } = await supabase
+    .from("user_documents")
+    .update({ storage_path: storagePath })
+    .eq("document_id", documentId);
+  if (error) throw error;
+  const cached = docCache.get(documentId);
+  if (cached) {
+    cached.storagePath = storagePath;
+    docCache.set(documentId, cached);
+  }
 }
 
 
@@ -691,6 +753,35 @@ type UploadResponse = {
   source?: string | null;
   created_at?: string | null;
 };
+
+/** Re-upload a user's durable Storage copy when the research server has restarted. */
+async function restoreDocumentOnResearchServer(docId: string, doc: SearchResult): Promise<void> {
+  let pdf = localPdfBlobs.get(docId);
+  if (!pdf && doc.storagePath) {
+    const { data, error } = await supabase.storage.from(STORAGE_BUCKET).download(doc.storagePath);
+    if (error) throw new Error(`Couldn't read the saved PDF: ${error.message}`);
+    pdf = data;
+  }
+  if (!pdf && doc.pdfUrl) {
+    const response = await fetch(doc.pdfUrl);
+    if (response.ok) pdf = await response.blob();
+  }
+  if (!pdf) throw new PdfUnavailableError("No saved copy of this PDF is available. Upload it again to continue.");
+
+  const filename = doc.filename || `${docId}.pdf`;
+  if (!doc.storagePath) {
+    await persistLegacyPdfCopy(docId, filename, pdf).catch(() => undefined);
+  }
+  const form = new FormData();
+  form.append("file", new File([pdf], filename, { type: "application/pdf" }));
+  const uploaded = await xhrUpload(`${BASE_URL}/upload-pdf`, form, await backendHeaders("none"));
+  const restored = {
+    ...doc,
+    pdfPath: uploaded.local_path ?? undefined,
+    backendDocumentId: uploaded.document_id,
+  };
+  docCache.set(docId, restored);
+}
 
 export class UploadCancelledError extends Error {
   constructor() {
@@ -811,6 +902,7 @@ export async function uploadPdf(
     pdfUrl: data.supabase_url ?? "",
     storagePath,
     pdfPath: data.local_path ?? undefined,
+    backendDocumentId: data.document_id,
     filename: data.filename,
     source: "upload",
   };
@@ -832,6 +924,7 @@ export function libraryDocToResult(d: LibraryDocument): SearchResult {
     pdfUrl: d.supabaseUrl,
     filename: d.filename,
     storagePath: d.storagePath,
+    backendDocumentId: d.documentId,
     researchStatus: d.researchStatus,
     source: "library",
   };
@@ -1005,7 +1098,15 @@ function timeoutError() {
 function pickDelta(payload: unknown): string {
   if (typeof payload === "string") return payload;
   if (!payload || typeof payload !== "object") return "";
-  const o = payload as Record<string, any>;
+  const o = payload as {
+    delta?: { content?: string };
+    choices?: Array<{ delta?: { content?: string }; message?: { content?: string } }>;
+    token?: string;
+    text?: string;
+    chunk?: string;
+    content?: string;
+    answer?: string;
+  };
   return (
     o.delta?.content ??
     o.choices?.[0]?.delta?.content ??
@@ -1046,6 +1147,7 @@ async function askQuestionStreamAttempt(
   question: string,
   _history: ChatMessage[],
   opts?: StreamOptions,
+  recoveryAttempted = false,
 ): Promise<ChatMessage> {
   const parsed = questionSchema.safeParse(question);
   if (!parsed.success) throw new Error(parsed.error.issues[0].message);
@@ -1067,7 +1169,7 @@ async function askQuestionStreamAttempt(
   const doc = await getDocument(docId).catch(() => null);
   const body: Record<string, unknown> = { question: q, stream: true };
   if (doc?.pdfPath) body.pdf_path = doc.pdfPath;
-  if (docId) body.document_id = docId;
+  if (docId) body.document_id = doc?.backendDocumentId ?? docId;
 
   const headers = await backendHeaders("json");
   headers.set("accept", "text/event-stream, application/json");
@@ -1091,8 +1193,12 @@ async function askQuestionStreamAttempt(
     request.cleanup();
     const text = (await res.text()).slice(0, 300);
     if (res.status === 404 || /document not found/i.test(text)) {
+      if (!recoveryAttempted && doc && (doc.storagePath || localPdfBlobs.has(docId) || doc.pdfUrl)) {
+        await restoreDocumentOnResearchServer(docId, doc);
+        return askQuestionStreamAttempt(docId, question, _history, opts, true);
+      }
       throw new PdfUnavailableError(
-        "The research server no longer has this document (its temporary storage was cleared). Please upload the PDF again to continue asking questions.",
+        "The research server no longer has this PDF, and no saved copy could be restored. Upload it again to continue asking questions.",
       );
     }
     throw new ApiResponseError(res.status, `API ${res.status}: ${text}`);
