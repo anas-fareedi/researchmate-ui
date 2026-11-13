@@ -314,17 +314,31 @@ export async function fetchPdfBlobUrl(
     const blob = localPdfBlobs.get(documentId);
     if (blob) return URL.createObjectURL(blob);
   }
-  if (storagePath) {
+  let resolvedStoragePath = storagePath;
+  let resolvedDirectUrl = directUrl;
+  if (documentId && !resolvedStoragePath) {
+    // History entries may predate durable storage fields; recover them from the
+    // signed-in user's document row before falling back to ephemeral server files.
+    const { data } = await supabase
+      .from("user_documents")
+      .select("storage_path, supabase_url")
+      .eq("document_id", documentId)
+      .limit(1)
+      .maybeSingle();
+    resolvedStoragePath = data?.storage_path ?? undefined;
+    resolvedDirectUrl = resolvedDirectUrl || data?.supabase_url || undefined;
+  }
+  if (resolvedStoragePath) {
     try {
-      return await createPdfObjectUrl(storagePath);
+      return await createPdfObjectUrl(resolvedStoragePath);
     } catch {
       // A missing storage object can happen after a failed migration or manual cleanup.
       // Continue to the temporary research-server fallback below.
     }
   }
-  if (directUrl) {
+  if (resolvedDirectUrl) {
     try {
-      const response = await fetch(directUrl);
+      const response = await fetch(resolvedDirectUrl);
       if (response.ok) return URL.createObjectURL(await response.blob());
     } catch {
       // Fall through to the authenticated backend fallback.
@@ -348,6 +362,9 @@ export async function fetchPdfBlobUrl(
     });
     if (res.ok) {
       const blob = await res.blob();
+      if (documentId && filename) {
+        await persistLegacyPdfCopy(documentId, filename, blob).catch(() => undefined);
+      }
       return URL.createObjectURL(blob);
     }
     if (res.status !== 404) allMissing = false;
@@ -613,6 +630,32 @@ async function getDocument(id: string): Promise<SearchResult> {
   return doc;
 }
 
+/** Repair older library rows the first time their temporary backend PDF is available. */
+async function persistLegacyPdfCopy(documentId: string, filename: string, pdf: Blob): Promise<void> {
+  const { data: userRes } = await supabase.auth.getUser();
+  const userId = userRes.user?.id;
+  if (!userId) return;
+  const { data: ownedDocument, error: lookupError } = await supabase
+    .from("user_documents")
+    .select("document_id")
+    .eq("document_id", documentId)
+    .limit(1)
+    .maybeSingle();
+  if (lookupError) throw lookupError;
+  if (!ownedDocument) return;
+  const storagePath = await persistPdfToStorage(userId, documentId, filename, pdf);
+  const { error } = await supabase
+    .from("user_documents")
+    .update({ storage_path: storagePath })
+    .eq("document_id", documentId);
+  if (error) throw error;
+  const cached = docCache.get(documentId);
+  if (cached) {
+    cached.storagePath = storagePath;
+    docCache.set(documentId, cached);
+  }
+}
+
 
 // ---------- LIBRARY / UPLOAD / HEALTH ----------
 
@@ -726,6 +769,9 @@ async function restoreDocumentOnResearchServer(docId: string, doc: SearchResult)
   if (!pdf) throw new PdfUnavailableError("No saved copy of this PDF is available. Upload it again to continue.");
 
   const filename = doc.filename || `${docId}.pdf`;
+  if (!doc.storagePath) {
+    await persistLegacyPdfCopy(docId, filename, pdf).catch(() => undefined);
+  }
   const form = new FormData();
   form.append("file", new File([pdf], filename, { type: "application/pdf" }));
   const uploaded = await xhrUpload(`${BASE_URL}/upload-pdf`, form, await backendHeaders("none"));
@@ -878,6 +924,7 @@ export function libraryDocToResult(d: LibraryDocument): SearchResult {
     pdfUrl: d.supabaseUrl,
     filename: d.filename,
     storagePath: d.storagePath,
+    backendDocumentId: d.documentId,
     researchStatus: d.researchStatus,
     source: "library",
   };
