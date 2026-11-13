@@ -87,8 +87,7 @@ export function PdfViewer({ doc, onClose, onStatusChange }: Props) {
   const [resolvedUrl, setResolvedUrl] = useState<string>("");
   const containerRef = useRef<HTMLDivElement>(null);
 
-  // Resolve the file source: prefer a direct URL (Supabase-hosted PDFs), otherwise
-  // fetch the backend /download-pdf endpoint through the authed proxy as a blob.
+  // Resolve durable private Storage first, then direct and temporary server sources.
   useEffect(() => {
     let cancelled = false;
     let objectUrl = "";
@@ -100,44 +99,17 @@ export function PdfViewer({ doc, onClose, onStatusChange }: Props) {
     setRenderProgress(0);
 
     (async () => {
-      // 1) Direct storage URL (uploaded PDFs) — fetch as blob to dodge iframe/CORS quirks.
-      // 2) Fall back to the authed backend proxy by filename (generated PDFs).
-      const errors: string[] = [];
-      if (doc.pdfUrl) {
-        try {
-          const res = await fetch(doc.pdfUrl);
-          if (!res.ok) throw new Error(`HTTP ${res.status}`);
-          const blob = await res.blob();
-          objectUrl = URL.createObjectURL(blob);
-          if (!cancelled) {
-            setFetchProgress(1);
-            setResolvedUrl(objectUrl);
-          }
-          return;
-        } catch (err) {
-          errors.push((err as Error).message);
-          // Last resort: let pdf.js try the URL directly if there's no filename fallback.
-          if (!doc.filename) {
-            if (!cancelled) setResolvedUrl(doc.pdfUrl);
-            return;
-          }
+      try {
+        objectUrl = await fetchPdfBlobUrl(doc.filename ?? "", doc.id, doc.storagePath, doc.pdfUrl);
+        if (!cancelled) {
+          setFetchProgress(1);
+          setResolvedUrl(objectUrl);
         }
-      }
-      if (doc.filename) {
-        try {
-          objectUrl = await fetchPdfBlobUrl(doc.filename, doc.id);
-          if (!cancelled) {
-            setFetchProgress(1);
-            setResolvedUrl(objectUrl);
-          }
-          return;
-        } catch (err) {
-          errors.push((err as Error).message);
+      } catch (err) {
+        if (!cancelled) {
+          setError((err as Error).message || "No PDF file available for this document.");
+          setLoading(false);
         }
-      }
-      if (!cancelled) {
-        setError(errors.join(" · ") || "No PDF file available for this document.");
-        setLoading(false);
       }
     })();
 
@@ -147,7 +119,7 @@ export function PdfViewer({ doc, onClose, onStatusChange }: Props) {
       cancelled = true;
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [doc.pdfUrl, doc.filename, reloadKey]);
+  }, [doc.id, doc.pdfUrl, doc.storagePath, doc.filename, reloadKey]);
 
   // Track container width via ResizeObserver instead of a ref callback (avoids re-render loops).
   useLayoutEffect(() => {
@@ -190,7 +162,9 @@ export function PdfViewer({ doc, onClose, onStatusChange }: Props) {
 
   const download = useCallback(async () => {
     try {
-      const src = resolvedUrl || (doc.filename ? await fetchPdfBlobUrl(doc.filename, doc.id) : "");
+      const src = resolvedUrl || (doc.filename || doc.storagePath || doc.pdfUrl
+        ? await fetchPdfBlobUrl(doc.filename ?? "", doc.id, doc.storagePath, doc.pdfUrl)
+        : "");
       if (!src) {
         toast.error("Download unavailable", { description: "No PDF source could be resolved." });
         return;
@@ -209,7 +183,7 @@ export function PdfViewer({ doc, onClose, onStatusChange }: Props) {
     } catch (e) {
       toast.error("Download failed", { description: (e as Error).message || "Please try again." });
     }
-  }, [resolvedUrl, doc.filename, doc.title]);
+  }, [resolvedUrl, doc.id, doc.filename, doc.storagePath, doc.pdfUrl, doc.title]);
 
   const progressPct = Math.round(
     ((fetchProgress > 0 ? fetchProgress : 0) * 40 + renderProgress * 60),
