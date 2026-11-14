@@ -299,6 +299,29 @@ async function createPdfObjectUrl(storagePath: string) {
   return URL.createObjectURL(await response.blob());
 }
 
+async function downloadStoredPdfUrl(sourceUrl: string): Promise<Blob | undefined> {
+  try {
+    const response = await fetch(sourceUrl);
+    if (response.ok) return await response.blob();
+  } catch {
+    // Private/expired Storage URLs need authenticated retrieval below.
+  }
+  try {
+    if (!SUPABASE_URL) return undefined;
+    const url = new URL(sourceUrl);
+    if (url.origin !== new URL(SUPABASE_URL).origin) return undefined;
+    const match = url.pathname.match(/\/storage\/v1\/object\/(?:public|sign|authenticated)\/([^/]+)\/(.+)$/);
+    if (!match) return undefined;
+    const bucket = decodeURIComponent(match[1]);
+    const path = match[2].split("/").map(decodeURIComponent).join("/");
+    const { data, error } = await supabase.storage.from(bucket).download(path);
+    if (error) return undefined;
+    return data;
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * Fetch a PDF from the backend through the authed proxy and return a blob URL.
  * Uploaded PDFs are stored on the backend as `{document_id}_{filename}`, while
@@ -337,11 +360,12 @@ export async function fetchPdfBlobUrl(
     }
   }
   if (resolvedDirectUrl) {
-    try {
-      const response = await fetch(resolvedDirectUrl);
-      if (response.ok) return URL.createObjectURL(await response.blob());
-    } catch {
-      // Fall through to the authenticated backend fallback.
+    const blob = await downloadStoredPdfUrl(resolvedDirectUrl);
+    if (blob) {
+      if (documentId && filename && !resolvedStoragePath) {
+        await persistLegacyPdfCopy(documentId, filename, blob).catch(() => undefined);
+      }
+      return URL.createObjectURL(blob);
     }
   }
   if (!BASE_URL) throw new Error("Backend not configured");
@@ -376,6 +400,15 @@ export async function fetchPdfBlobUrl(
     );
   }
   throw new Error(`Download failed (${errors.join(", ")})`);
+}
+
+export function shouldRestoreDocument(
+  status: number,
+  responseText: string,
+  hasSavedSource: boolean,
+  recoveryAttempted: boolean,
+): boolean {
+  return !recoveryAttempted && hasSavedSource && (status === 404 || /document not found/i.test(responseText));
 }
 
 
@@ -763,8 +796,7 @@ async function restoreDocumentOnResearchServer(docId: string, doc: SearchResult)
     pdf = data;
   }
   if (!pdf && doc.pdfUrl) {
-    const response = await fetch(doc.pdfUrl);
-    if (response.ok) pdf = await response.blob();
+    pdf = await downloadStoredPdfUrl(doc.pdfUrl);
   }
   if (!pdf) throw new PdfUnavailableError("No saved copy of this PDF is available. Upload it again to continue.");
 
@@ -1192,11 +1224,18 @@ async function askQuestionStreamAttempt(
   if (!res.ok) {
     request.cleanup();
     const text = (await res.text()).slice(0, 300);
-    if (res.status === 404 || /document not found/i.test(text)) {
-      if (!recoveryAttempted && doc && (doc.storagePath || localPdfBlobs.has(docId) || doc.pdfUrl)) {
+    if (shouldRestoreDocument(
+      res.status,
+      text,
+      !!doc && !!(doc.storagePath || localPdfBlobs.has(docId) || doc.pdfUrl),
+      recoveryAttempted,
+    )) {
+      if (doc) {
         await restoreDocumentOnResearchServer(docId, doc);
         return askQuestionStreamAttempt(docId, question, _history, opts, true);
       }
+    }
+    if (res.status === 404 || /document not found/i.test(text)) {
       throw new PdfUnavailableError(
         "The research server no longer has this PDF, and no saved copy could be restored. Upload it again to continue asking questions.",
       );

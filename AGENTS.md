@@ -1,1 +1,2 @@
 - Batch streamed chat updates at animation frames and stabilize callback props around memoized UI so frequent state changes do not rerender unchanged content.
+- Treat private Storage as the durable PDF source; restore a backend working copy only when Q&A reports it missing, because the research server may restart and lose local files.
