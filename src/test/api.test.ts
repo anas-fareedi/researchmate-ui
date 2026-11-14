@@ -6,6 +6,7 @@ import {
   pdfFileSchema,
   questionSchema,
   searchQuerySchema,
+  shouldRestoreDocument,
 } from "@/lib/api";
 
 describe("normalizeQuery", () => {
@@ -58,5 +59,17 @@ describe("validation schemas", () => {
     expect(pdfFileSchema.safeParse(pdf).success).toBe(true);
     expect(pdfFileSchema.safeParse(empty).success).toBe(false);
     expect(pdfFileSchema.safeParse(txt).success).toBe(false);
+  });
+});
+
+describe("document recovery", () => {
+  it("restores a missing backend document when a saved copy exists", () => {
+    expect(shouldRestoreDocument(404, "Not found", true, false)).toBe(true);
+    expect(shouldRestoreDocument(200, "", true, false)).toBe(false);
+  });
+
+  it("does not repeat recovery or try it without a saved source", () => {
+    expect(shouldRestoreDocument(404, "Not found", true, true)).toBe(false);
+    expect(shouldRestoreDocument(404, "Not found", false, false)).toBe(false);
   });
 });

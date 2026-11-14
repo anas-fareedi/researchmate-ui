@@ -339,7 +339,13 @@ export async function fetchPdfBlobUrl(
   if (resolvedDirectUrl) {
     try {
       const response = await fetch(resolvedDirectUrl);
-      if (response.ok) return URL.createObjectURL(await response.blob());
+      if (response.ok) {
+        const blob = await response.blob();
+        if (documentId && filename && !resolvedStoragePath) {
+          await persistLegacyPdfCopy(documentId, filename, blob).catch(() => undefined);
+        }
+        return URL.createObjectURL(blob);
+      }
     } catch {
       // Fall through to the authenticated backend fallback.
     }
@@ -376,6 +382,15 @@ export async function fetchPdfBlobUrl(
     );
   }
   throw new Error(`Download failed (${errors.join(", ")})`);
+}
+
+export function shouldRestoreDocument(
+  status: number,
+  responseText: string,
+  hasSavedSource: boolean,
+  recoveryAttempted: boolean,
+): boolean {
+  return !recoveryAttempted && hasSavedSource && (status === 404 || /document not found/i.test(responseText));
 }
 
 
@@ -1192,11 +1207,18 @@ async function askQuestionStreamAttempt(
   if (!res.ok) {
     request.cleanup();
     const text = (await res.text()).slice(0, 300);
-    if (res.status === 404 || /document not found/i.test(text)) {
-      if (!recoveryAttempted && doc && (doc.storagePath || localPdfBlobs.has(docId) || doc.pdfUrl)) {
+    if (shouldRestoreDocument(
+      res.status,
+      text,
+      !!doc && !!(doc.storagePath || localPdfBlobs.has(docId) || doc.pdfUrl),
+      recoveryAttempted,
+    )) {
+      if (doc) {
         await restoreDocumentOnResearchServer(docId, doc);
         return askQuestionStreamAttempt(docId, question, _history, opts, true);
       }
+    }
+    if (res.status === 404 || /document not found/i.test(text)) {
       throw new PdfUnavailableError(
         "The research server no longer has this PDF, and no saved copy could be restored. Upload it again to continue asking questions.",
       );
