@@ -20,18 +20,19 @@ export type Database = {
           id: string
           query: string
           result_count: number
-          results: Json
-          threads: Json
+          results: NonNullable<Json>
+          threads: NonNullable<Json>
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
           query: string
           result_count?: number
-          results?: Json
-          threads?: Json
+          results?: NonNullable<Json>
+          threads?: NonNullable<Json>
           updated_at?: string
           user_id: string
         }
@@ -40,8 +41,8 @@ export type Database = {
           id?: string
           query?: string
           result_count?: number
-          results?: Json
-          threads?: Json
+          results?: NonNullable<Json>
+          threads?: NonNullable<Json>
           updated_at?: string
           user_id?: string
         }
@@ -55,6 +56,7 @@ export type Database = {
           id: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           avatar_url?: string | null
           created_at?: string
@@ -86,6 +88,7 @@ export type Database = {
           title: string | null
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           document_id: string
