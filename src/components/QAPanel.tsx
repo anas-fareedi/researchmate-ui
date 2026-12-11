@@ -1,5 +1,5 @@
 import { Brain, Loader2, Send, Square } from "lucide-react";
-import { FormEvent, lazy, memo, Suspense, useEffect, useRef, useState } from "react";
+import { FormEvent, lazy, memo, Suspense, useDeferredValue, useEffect, useRef, useState } from "react";
 
 const Markdown = lazy(() => import("@/components/Markdown"));
 import type { ChatMessage, SearchResult } from "@/lib/api";
@@ -193,6 +193,8 @@ export function QAPanel({
 
 const MessageBubble = memo(function MessageBubble({ m, cursor }: { m: ChatMessage; cursor?: boolean }) {
   const isUser = m.role === "user";
+  const deferredContent = useDeferredValue(m.content);
+  const assistantContent = cursor ? deferredContent : m.content;
 
   return (
     <div className={`flex gap-2.5 ${isUser ? "justify-end" : "justify-start"} animate-fade-up`}>
@@ -212,8 +214,8 @@ const MessageBubble = memo(function MessageBubble({ m, cursor }: { m: ChatMessag
           <p className="whitespace-pre-wrap">{m.content}</p>
         ) : (
           <>
-            <Suspense fallback={<p className="whitespace-pre-wrap">{m.content}</p>}>
-              <Markdown>{m.content}</Markdown>
+            <Suspense fallback={<p className="whitespace-pre-wrap">{assistantContent}</p>}>
+              <Markdown>{assistantContent}</Markdown>
             </Suspense>
             {cursor && (
               <span className="inline-block w-1.5 h-4 -mb-0.5 ml-0.5 bg-primary/70 animate-pulse rounded-sm align-middle" />

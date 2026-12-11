@@ -29,29 +29,26 @@ const LazyPage = memo(function LazyPage({
   pageNumber,
   width,
   numPages,
+  scrollRoot,
 }: {
   pageNumber: number;
   width: number | undefined;
   numPages: number;
+  scrollRoot: HTMLDivElement | null;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(pageNumber <= 2);
 
   useEffect(() => {
-    if (visible || !ref.current) return;
+    if (!ref.current) return;
     const el = ref.current;
     const io = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((e) => e.isIntersecting)) {
-          setVisible(true);
-          io.disconnect();
-        }
-      },
-      { rootMargin: "600px 0px" },
+      ([entry]) => setVisible(!!entry?.isIntersecting),
+      { root: scrollRoot, rootMargin: "600px 0px" },
     );
     io.observe(el);
     return () => io.disconnect();
-  }, [visible]);
+  }, [scrollRoot]);
 
   // Placeholder height keeps scroll stable before the page renders.
   const placeholderH = width ? width * 1.294 : 800;
@@ -271,6 +268,7 @@ export function PdfViewer({ doc, onClose, onStatusChange }: Props) {
                 pageNumber={i + 1}
                 width={pageWidth}
                 numPages={numPages}
+                scrollRoot={containerRef.current}
               />
             ))}
           </Document>
