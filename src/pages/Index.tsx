@@ -54,6 +54,7 @@ const Index = () => {
     useAgentActivity();
   const abortRef = useRef<AbortController | null>(null);
   const streamingFrameRef = useRef<number | null>(null);
+  const streamingTimerRef = useRef<number | null>(null);
   const lastStreamingRenderRef = useRef(0);
   const latestStreamingTextRef = useRef("");
 
@@ -61,6 +62,10 @@ const Index = () => {
     if (streamingFrameRef.current !== null) {
       window.cancelAnimationFrame(streamingFrameRef.current);
       streamingFrameRef.current = null;
+    }
+    if (streamingTimerRef.current !== null) {
+      window.clearTimeout(streamingTimerRef.current);
+      streamingTimerRef.current = null;
     }
     latestStreamingTextRef.current = "";
     lastStreamingRenderRef.current = 0;
@@ -208,6 +213,9 @@ const Index = () => {
     setPdfOpen(false);
   }, []);
 
+  const openHistory = useCallback(() => setHistoryOpen(true), []);
+  const openLibrary = useCallback(() => setLibraryOpen(true), []);
+
   const handleAsk = useCallback(
     async (question: string) => {
       if (!activeDoc || askingDocId) return;
@@ -248,17 +256,23 @@ const Index = () => {
           onToken: (_chunk, full) => {
             partial = full;
             latestStreamingTextRef.current = full;
-            if (streamingFrameRef.current === null) {
-              const renderAtFrame = (time: number) => {
-                if (time - lastStreamingRenderRef.current >= 50) {
+            if (streamingFrameRef.current === null && streamingTimerRef.current === null) {
+              const queueFrame = () => {
+                streamingFrameRef.current = window.requestAnimationFrame((time) => {
                   lastStreamingRenderRef.current = time;
                   streamingFrameRef.current = null;
                   setStreamingText(latestStreamingTextRef.current);
-                } else {
-                  streamingFrameRef.current = window.requestAnimationFrame(renderAtFrame);
-                }
+                });
               };
-              streamingFrameRef.current = window.requestAnimationFrame(renderAtFrame);
+              const remaining = Math.max(0, 50 - (performance.now() - lastStreamingRenderRef.current));
+              if (remaining === 0) {
+                queueFrame();
+              } else {
+                streamingTimerRef.current = window.setTimeout(() => {
+                  streamingTimerRef.current = null;
+                  queueFrame();
+                }, remaining);
+              }
             }
           },
           onRetry: (attempt) => {
@@ -329,7 +343,7 @@ const Index = () => {
     }
   }, []);
 
-  const goHome = () => {
+  const goHome = useCallback(() => {
     abortRef.current?.abort();
     setStreamingText(null);
     reset();
@@ -339,7 +353,7 @@ const Index = () => {
     setThreads({});
     setHistoryId(null);
     setPdfOpen(false);
-  };
+  }, [reset]);
 
   const showResults = query.length > 0 || loading;
   const activeMessages = activeDoc ? threads[activeDoc.id] ?? [] : [];
@@ -349,8 +363,8 @@ const Index = () => {
       <Header
         model={model}
         onModelChange={setModel}
-        onOpenHistory={() => setHistoryOpen(true)}
-        onOpenLibrary={() => setLibraryOpen(true)}
+        onOpenHistory={openHistory}
+        onOpenLibrary={openLibrary}
         onUploaded={openDoc}
         onHome={goHome}
       />
