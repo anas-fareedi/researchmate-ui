@@ -80,7 +80,7 @@ export function SearchBar({ initial = "", onSubmit, size = "hero", placeholder }
         onFocus={() => setFocused(true)}
         onBlur={() => setFocused(false)}
         placeholder={placeholder ?? (isHero ? rotating : "Ask anything…")}
-        className={`flex-1 bg-transparent outline-none placeholder:text-muted-foreground/70 ${
+        className={`min-w-0 flex-1 bg-transparent outline-none placeholder:text-muted-foreground/70 ${
           isHero ? "text-base sm:text-lg py-2" : "text-sm py-1.5"
         }`}
         aria-label="Search query"

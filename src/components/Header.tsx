@@ -53,7 +53,7 @@ export function Header({ model, onModelChange, onOpenHistory, onOpenLibrary, onU
           <span className="grid place-items-center w-9 h-9 rounded-xl bg-background overflow-hidden shadow-md group-hover:shadow-glow smooth">
             <img src={logoUrl} alt="ResearchMate" width={36} height={36} decoding="async" fetchPriority="high" className="w-full h-full object-contain" />
           </span>
-          <span className="font-semibold text-lg tracking-tight">ResearchMate</span>
+          <span className="hidden sm:inline font-semibold text-lg tracking-tight">ResearchMate</span>
         </button>
 
         <div className="flex items-center gap-1 sm:gap-2">
